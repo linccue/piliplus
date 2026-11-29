@@ -1,10 +1,38 @@
-import 'dart:convert';
 import 'package:PiliPlus/http/init.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
 // 全局缓存，防止列表滑动时重复请求
 final Map<String, String?> _sponsorCache = {};
+
+// 空降助手分类 -> 封面标签文案
+const Map<String, String> _categoryLabels = {
+  'sponsor': '恰饭',
+  'exclusive_access': '独家/抢先',
+  'selfpromo': '自我推广',
+};
+
+/// 是否整条视频都被标注（而不是只有某个片段被标注）。
+///
+/// 空降助手里「整片」提交的 actionType 是 full；
+/// 有些客户端会用 skip 覆盖 0 ~ 全片时长来标记整片，这里一并认。
+bool _coversWholeVideo(Map segment) {
+  if ((segment['actionType'] as String?)?.toLowerCase() == 'full') {
+    return true;
+  }
+
+  final range = segment['segment'];
+  final duration = (segment['videoDuration'] as num?)?.toDouble();
+  if (range is! List || range.length < 2 || duration == null || duration <= 0) {
+    return false;
+  }
+  final start = (range[0] as num?)?.toDouble();
+  final end = (range[1] as num?)?.toDouble();
+  if (start == null || end == null) return false;
+
+  // 起点在全片 2% 以内、终点覆盖到 98% 以上，才算整片
+  return start <= duration * 0.02 && end >= duration * 0.98;
+}
 
 class SponsorBadge extends StatefulWidget {
   final String? bvid;
@@ -55,26 +83,21 @@ class _SponsorBadgeState extends State<SponsorBadge> {
 
       String? tag;
       if (res.data is List && (res.data as List).isNotEmpty) {
-        final segments = res.data as List;
-        final category = segments.first['category'];
-        
-        // 3. 翻译标签
-        switch (category) {
-          case 'sponsor':
-            tag = '恰饭';
+        // 3. 只有整条视频被标注才出标签；片段标注（actionType=skip）不算
+        for (final segment in res.data as List) {
+          if (segment is! Map) continue;
+          final label = _categoryLabels[segment['category']];
+          if (label == null) continue;
+          if (_coversWholeVideo(segment)) {
+            tag = label;
             break;
-          case 'exclusive_access':
-            tag = '独家/抢先';
-            break;
-          case 'selfpromo':
-            tag = '自我推广';
-            break;
+          }
         }
       }
 
       // 4. 写入缓存
       _sponsorCache[bvid] = tag;
-      
+
       if (mounted) {
         setState(() => _tagText = tag);
       }

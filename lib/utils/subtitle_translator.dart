@@ -2,9 +2,51 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+
+/// 一次字幕翻译任务：负责进度上报与取消。
+///
+/// 界面通过监听 [done] 绘制进度条，[cancel] 会中断在途请求并让
+/// [SubtitleTranslator.translate] 尽快返回（已译好的句子仍然留在逐句缓存里）。
+class SubtitleTranslateJob {
+  SubtitleTranslateJob(this.totalLines);
+
+  /// 字幕总句数（用于算百分比）
+  final int totalLines;
+
+  /// 已处理句数
+  final ValueNotifier<int> done = ValueNotifier<int>(0);
+
+  final CancelToken cancelToken = CancelToken();
+
+  bool _cancelled = false;
+
+  bool get cancelled => _cancelled;
+
+  /// 0.0 ~ 1.0
+  double get progress {
+    if (totalLines <= 0) return 0;
+    final v = done.value / totalLines;
+    return v.isNaN ? 0 : v.clamp(0, 1).toDouble();
+  }
+
+  int get percent => (progress * 100).floor();
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    if (!cancelToken.isCancelled) {
+      cancelToken.cancel('subtitle translate cancelled');
+    }
+  }
+
+  void dispose() {
+    done.dispose();
+  }
+}
 
 /// 字幕翻译
 ///
@@ -14,6 +56,12 @@ abstract final class SubtitleTranslator {
   /// 单次请求携带的字幕条数，太长容易碰到模型输入上限或触发限流
   static const int _batchSize = 20;
   static const int _maxRetry = 2;
+
+  /// 同时在跑的批次数。串行太慢，长视频要几十分钟；3 路基本能跑满小模型的额度。
+  static const int _parallelism = 3;
+
+  /// 单次请求最长等待，超时即当作失败交给降级逻辑，避免整段卡死
+  static const Duration _requestTimeout = Duration(seconds: 45);
 
   /// 分隔符模式使用的分隔标记
   static const String _split = '<<<SPLIT>>>';
@@ -30,12 +78,20 @@ abstract final class SubtitleTranslator {
 
   static final Dio _dio = Dio(
     BaseOptions(
-      connectTimeout: const Duration(seconds: 20),
+      connectTimeout: const Duration(seconds: 15),
       sendTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 90),
+      receiveTimeout: const Duration(seconds: 60),
       headers: const {'Content-Type': 'application/json'},
     ),
   );
+
+  /// 主通道是否已被判定为不可用（额度用尽/密钥失效），本次进程内不再重试
+  static bool _primaryBlocked = false;
+
+  /// 主通道本次是否因额度/鉴权问题被跳过（供界面提示一次）
+  static bool get primaryBlocked => _primaryBlocked;
+
+  static void clearPrimaryBlocked() => _primaryBlocked = false;
 
   /// 是否配好了可用通道（有密钥），不代表该不该翻——开关按视频记
   static bool get configured =>
@@ -69,16 +125,28 @@ abstract final class SubtitleTranslator {
   ///
   /// 逐条缓存、逐条降级：已经译过的句子直接复用（同一句话在任何视频里都通用），
   /// 个别句子翻不出来时保留原文并计入 `missing`，不会让整段翻译失败。
-  static Future<({List<Map<String, dynamic>> items, int missing})?> translate(
-    List body,
-  ) async {
+  /// 传了 [job] 时可以中途取消，返回的 `cancelled` 为 true。
+  static Future<
+    ({
+      List<Map<String, dynamic>> items,
+      int missing,
+      bool cancelled,
+    })?
+  >
+  translate(List body, {SubtitleTranslateJob? job}) async {
     final sources = <String>[];
     for (final item in body) {
       sources.add(item is Map ? '${item['content'] ?? ''}'.trim() : '');
     }
     if (sources.isEmpty) return null;
 
-    final results = await _translateLines(sources);
+    final results = await _translateLines(sources, job);
+    if (job?.cancelled ?? false) {
+      return (items: <Map<String, dynamic>>[], missing: -1, cancelled: true);
+    }
+    if (job != null) {
+      job.done.value = job.totalLines;
+    }
 
     final keepOriginal = Pref.subtitleTranslateMode == 0;
     final out = <Map<String, dynamic>>[];
@@ -99,21 +167,23 @@ abstract final class SubtitleTranslator {
         'content': dst.isEmpty ? src : (keepOriginal ? '$src\n$dst' : dst),
       });
     }
-    return (items: out, missing: missing);
+    return (items: out, missing: missing, cancelled: false);
   }
 
   /// 测试接口：先试主通道，失败再试备用通道
   static Future<({bool ok, String text, bool viaFallback})> test() async {
     const lines = ['Hello, world.'];
     final primaryApiKey = Pref.subtitleTranslateApiKey.trim();
-    if (primaryApiKey.isNotEmpty) {
+    if (primaryApiKey.isNotEmpty && !_primaryBlocked) {
       final res = await _requestProvider(
         (
           baseUrl: Pref.subtitleTranslateBaseUrl,
           model: Pref.subtitleTranslateModel,
           apiKey: primaryApiKey,
+          primary: true,
         ),
         lines,
+        null,
       );
       if (res != null && res.isNotEmpty) {
         return (ok: true, text: res.first, viaFallback: false);
@@ -124,7 +194,7 @@ abstract final class SubtitleTranslator {
     if (fallback == null) {
       return (ok: false, text: '', viaFallback: false);
     }
-    final res = await _requestProvider(fallback, lines);
+    final res = await _requestProvider(fallback, lines, null);
     if (res != null && res.isNotEmpty) {
       return (ok: true, text: res.first, viaFallback: true);
     }
@@ -133,10 +203,15 @@ abstract final class SubtitleTranslator {
 
   /// 逐条翻译：先查本地逐句缓存，只把没译过的送去接口。
   /// 返回与 [lines] 等长的列表，`null` 表示这句这次没翻出来。
-  static Future<List<String?>> _translateLines(List<String> lines) async {
+  static Future<List<String?>> _translateLines(
+    List<String> lines,
+    SubtitleTranslateJob? job,
+  ) async {
     final out = List<String?>.filled(lines.length, null);
     final pendingTexts = <String>[];
+    final counts = <String, int>{};
     final seen = <String>{};
+    var cachedLines = 0;
     for (var i = 0; i < lines.length; i++) {
       final src = lines[i];
       if (src.isEmpty) {
@@ -146,16 +221,35 @@ abstract final class SubtitleTranslator {
       final cached = _readLineCache(src);
       if (cached != null) {
         out[i] = cached;
+        cachedLines++;
         continue;
       }
+      counts[src] = (counts[src] ?? 0) + 1;
       // 同一段字幕里重复出现的句子只请求一次
       if (seen.add(src)) pendingTexts.add(src);
     }
+    if (job != null) job.done.value = cachedLines;
 
     final resolved = <String, String>{};
-    for (var start = 0; start < pendingTexts.length; start += _batchSize) {
-      final end = math.min(start + _batchSize, pendingTexts.length);
-      await _translateRange(pendingTexts.sublist(start, end), resolved);
+    if (pendingTexts.isNotEmpty && !(job?.cancelled ?? false)) {
+      var next = 0;
+      Future<void> worker() async {
+        while (true) {
+          if (job?.cancelled ?? false) return;
+          final start = next;
+          if (start >= pendingTexts.length) return;
+          next = start + _batchSize;
+          final end = math.min(start + _batchSize, pendingTexts.length);
+          await _translateRange(
+            pendingTexts.sublist(start, end),
+            resolved,
+            counts,
+            job,
+          );
+        }
+      }
+
+      await Future.wait([for (var i = 0; i < _parallelism; i++) worker()]);
     }
     for (var i = 0; i < lines.length; i++) {
       out[i] ??= resolved[lines[i]];
@@ -167,33 +261,47 @@ abstract final class SubtitleTranslator {
   static Future<void> _translateRange(
     List<String> batch,
     Map<String, String> resolved,
+    Map<String, int> counts,
+    SubtitleTranslateJob? job,
   ) async {
-    final res = await _request(batch);
+    if (job?.cancelled ?? false) return;
+    final res = await _request(batch, job);
+    if ((job?.cancelled ?? false)) return;
     if (res != null && res.length == batch.length) {
+      var progress = 0;
       for (var i = 0; i < batch.length; i++) {
         final dst = res[i].trim();
         resolved[batch[i]] = dst;
+        progress += counts[batch[i]] ?? 1;
         await _writeLineCache(batch[i], dst);
+      }
+      if (job != null) {
+        job.done.value = job.done.value + progress;
       }
       return;
     }
     if (batch.length == 1) return;
     final mid = batch.length ~/ 2;
-    await _translateRange(batch.sublist(0, mid), resolved);
-    await _translateRange(batch.sublist(mid), resolved);
+    await _translateRange(batch.sublist(0, mid), resolved, counts, job);
+    await _translateRange(batch.sublist(mid), resolved, counts, job);
   }
 
-  static Future<List<String>?> _request(List<String> batch) async {
-    // 主通道：腾讯混元
+  static Future<List<String>?> _request(
+    List<String> batch,
+    SubtitleTranslateJob? job,
+  ) async {
+    // 主通道：腾讯混元；额度用尽/密钥失效后本次进程内直接跳过
     final primaryApiKey = Pref.subtitleTranslateApiKey.trim();
-    if (primaryApiKey.isNotEmpty) {
+    if (primaryApiKey.isNotEmpty && !_primaryBlocked) {
       final res = await _requestProvider(
         (
           baseUrl: Pref.subtitleTranslateBaseUrl,
           model: Pref.subtitleTranslateModel,
           apiKey: primaryApiKey,
+          primary: true,
         ),
         batch,
+        job,
       );
       if (res != null) return res;
     }
@@ -201,11 +309,11 @@ abstract final class SubtitleTranslator {
     // 备用通道：智谱 GLM-4.7-Flash
     final fallback = _fallbackProvider;
     if (fallback == null) return null;
-    return _requestProvider(fallback, batch);
+    return _requestProvider(fallback, batch, job);
   }
 
   /// 备用通道配置，未启用或没填密钥时不参与
-  static ({String baseUrl, String model, String apiKey})?
+  static ({String baseUrl, String model, String apiKey, bool primary})?
   get _fallbackProvider {
     final apiKey = Pref.subtitleTranslateFallbackApiKey.trim();
     if (!Pref.subtitleTranslateFallbackEnabled || apiKey.isEmpty) return null;
@@ -213,13 +321,16 @@ abstract final class SubtitleTranslator {
       baseUrl: Pref.subtitleTranslateFallbackBaseUrl,
       model: Pref.subtitleTranslateFallbackModel,
       apiKey: apiKey,
+      primary: false,
     );
   }
 
   static Future<List<String>?> _requestProvider(
-    ({String baseUrl, String model, String apiKey}) provider,
+    ({String baseUrl, String model, String apiKey, bool primary}) provider,
     List<String> batch,
+    SubtitleTranslateJob? job,
   ) async {
+    if (job?.cancelled ?? false) return null;
     // 优先让模型返回 JSON 数组，按行数对齐最稳
     final res = await _requestWith(
       provider: provider,
@@ -227,8 +338,10 @@ abstract final class SubtitleTranslator {
       content: jsonEncode(batch),
       expect: batch.length,
       parse: _parseArray,
+      job: job,
     );
     if (res != null) return res;
+    if (job?.cancelled ?? false) return null;
 
     // 有些翻译专用模型不按 JSON 输出，退回分隔符格式再试一次
     return _requestWith(
@@ -237,15 +350,17 @@ abstract final class SubtitleTranslator {
       content: batch.join('\n$_split\n'),
       expect: batch.length,
       parse: _parseSplit,
+      job: job,
     );
   }
 
   static Future<List<String>?> _requestWith({
-    required ({String baseUrl, String model, String apiKey}) provider,
+    required ({String baseUrl, String model, String apiKey, bool primary}) provider,
     required String prompt,
     required String content,
     required int expect,
     required List<String>? Function(String) parse,
+    SubtitleTranslateJob? job,
   }) async {
     final base = provider.baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final data = {
@@ -259,16 +374,20 @@ abstract final class SubtitleTranslator {
     };
 
     for (var attempt = 0; attempt <= _maxRetry; attempt++) {
+      if (job?.cancelled ?? false) return null;
       try {
-        final res = await _dio.post(
-          '$base/chat/completions',
-          data: data,
-          options: Options(
-            headers: {
-              'Authorization': 'Bearer ${provider.apiKey.trim()}',
-            },
-          ),
-        );
+        final res = await _dio
+            .post(
+              '$base/chat/completions',
+              data: data,
+              cancelToken: job?.cancelToken,
+              options: Options(
+                headers: {
+                  'Authorization': 'Bearer ${provider.apiKey.trim()}',
+                },
+              ),
+            )
+            .timeout(_requestTimeout);
         final text = _contentOf(res.data);
         if (text != null) {
           final list = parse(text);
@@ -276,12 +395,40 @@ abstract final class SubtitleTranslator {
             return list.map((e) => e.trim()).toList();
           }
         }
+      } on DioException catch (e) {
+        if (provider.primary && _isQuotaError(e)) {
+          _primaryBlocked = true;
+          return null;
+        }
+        if (CancelToken.isCancel(e)) return null;
       } catch (_) {}
       if (attempt < _maxRetry) {
-        await Future.delayed(Duration(milliseconds: 600 * (attempt + 1)));
+        await Future.delayed(Duration(milliseconds: 500 * (attempt + 1)));
       }
     }
     return null;
+  }
+
+  /// 额度用尽 / 密钥失效这类“再试也没用”的错误
+  static bool _isQuotaError(DioException e) {
+    final code = e.response?.statusCode;
+    if (code == 401 || code == 402 || code == 403) return true;
+    final body = '${e.response?.data ?? e.message ?? ''}'.toLowerCase();
+    if (body.isEmpty) return false;
+    const hints = [
+      'quota',
+      'insufficient',
+      'balance',
+      'arrears',
+      '额度',
+      '余额',
+      '欠费',
+      '余额不足',
+      '配额',
+      'overdue',
+      'not enough',
+    ];
+    return hints.any(body.contains);
   }
 
   static String? _contentOf(dynamic data) {

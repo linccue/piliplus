@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
+import 'package:PiliPlus/common/widgets/subtitle_translate_dialog.dart';
 import 'package:PiliPlus/grpc/bilibili/app/listener/v1.pbenum.dart'
     show PlaylistSource;
 import 'package:PiliPlus/grpc/dm.dart';
@@ -1219,6 +1220,15 @@ class VideoDetailController extends GetxController
     }
   }
 
+  static bool _primaryBlockedToastShown = false;
+
+  /// 主通道额度用尽时只提示一次，避免每段字幕都弹
+  static void _toastPrimaryBlockedOnce() {
+    if (!SubtitleTranslator.primaryBlocked || _primaryBlockedToastShown) return;
+    _primaryBlockedToastShown = true;
+    SmartDialog.showToast('主通道额度已用尽，本次改用备用通道');
+  }
+
   /// 翻译 json 字幕条目；未开翻译或内容已是中文时返回 null
   Future<List?> _translateSubtitleItems(String cacheId, List body) async {
     if (!subtitleTranslateOn || body.isEmpty) return null;
@@ -1228,17 +1238,25 @@ class VideoDetailController extends GetxController
     if (!SubtitleTranslator.needTranslate(sources)) return null;
 
     final quiet = SubtitleTranslator.isFullyCached(body);
-    if (!quiet) SmartDialog.showLoading(msg: '正在翻译字幕');
+    final job = SubtitleTranslateJob(body.length);
+    if (!quiet) showSubtitleTranslateDialog(job);
     List<Map<String, dynamic>>? out;
     var missing = -1;
+    var cancelled = false;
     try {
-      final res = await SubtitleTranslator.translate(body);
+      final res = await SubtitleTranslator.translate(body, job: job);
+      cancelled = res?.cancelled ?? false;
       out = res?.items;
       missing = res?.missing ?? -1;
     } catch (_) {
       out = null;
     } finally {
-      if (!quiet) SmartDialog.dismiss();
+      if (!quiet) dismissSubtitleTranslateDialog();
+    }
+    _toastPrimaryBlockedOnce();
+    if (cancelled) {
+      SmartDialog.showToast('已取消字幕翻译');
+      return null;
     }
     if (out == null) {
       SmartDialog.showToast('字幕翻译失败，已使用原文');
@@ -1282,17 +1300,25 @@ class VideoDetailController extends GetxController
     }
 
     final quiet = SubtitleTranslator.isFullyCached(items);
-    if (!quiet) SmartDialog.showLoading(msg: '正在翻译字幕');
+    final job = SubtitleTranslateJob(items.length);
+    if (!quiet) showSubtitleTranslateDialog(job);
     List<Map<String, dynamic>>? translated;
     var missing = -1;
+    var cancelled = false;
     try {
-      final res = await SubtitleTranslator.translate(items);
+      final res = await SubtitleTranslator.translate(items, job: job);
+      cancelled = res?.cancelled ?? false;
       translated = res?.items;
       missing = res?.missing ?? -1;
     } catch (_) {
       translated = null;
     } finally {
-      if (!quiet) SmartDialog.dismiss();
+      if (!quiet) dismissSubtitleTranslateDialog();
+    }
+    _toastPrimaryBlockedOnce();
+    if (cancelled) {
+      SmartDialog.showToast('已取消字幕翻译');
+      return null;
     }
     if (translated == null) {
       SmartDialog.showToast('字幕翻译失败，已使用原文');
@@ -1367,16 +1393,19 @@ class VideoDetailController extends GetxController
 
     // 分批译文都在本地时不再弹「正在翻译字幕」，直接拼装出译文
     final quiet = SubtitleTranslator.isFullyCached(body);
-    if (!quiet) SmartDialog.showLoading(msg: '正在翻译字幕');
+    final job = SubtitleTranslateJob(body.length);
+    if (!quiet) showSubtitleTranslateDialog(job);
     String? vtt;
     var missing = -1;
+    var cancelled = false;
     try {
-      final res = await SubtitleTranslator.translate(body);
+      final res = await SubtitleTranslator.translate(body, job: job);
       if (isClosed) return null;
+      cancelled = res?.cancelled ?? false;
       missing = res?.missing ?? -1;
       vtt = await compute<List, String>(
         SubtitleUtils.json2Vtt,
-        res?.items ?? body,
+        cancelled ? body : (res?.items ?? body),
       );
     } catch (_) {
       missing = -1;
@@ -1384,7 +1413,12 @@ class VideoDetailController extends GetxController
         vtt = await compute<List, String>(SubtitleUtils.json2Vtt, body);
       } catch (_) {}
     } finally {
-      if (!quiet) SmartDialog.dismiss();
+      if (!quiet) dismissSubtitleTranslateDialog();
+    }
+    _toastPrimaryBlockedOnce();
+    if (cancelled) {
+      SmartDialog.showToast('已取消字幕翻译');
+      return vtt;
     }
     if (!quiet) {
       SmartDialog.showToast(

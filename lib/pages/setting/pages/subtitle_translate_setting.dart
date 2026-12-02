@@ -45,6 +45,8 @@ class _SubtitleTranslateSettingState extends State<SubtitleTranslateSetting> {
 
   void _save(String key, String value) {
     GStorage.setting.put(key, value.trim());
+    // 改了配置就重新给主通道一次机会
+    SubtitleTranslator.clearPrimaryBlocked();
   }
 
   Future<void> _test() async {
@@ -53,6 +55,7 @@ class _SubtitleTranslateSettingState extends State<SubtitleTranslateSetting> {
       SmartDialog.showToast('请先填写至少一个通道的 API Key');
       return;
     }
+    SubtitleTranslator.clearPrimaryBlocked();
     SmartDialog.showLoading(msg: '正在测试');
     final res = await SubtitleTranslator.test();
     SmartDialog.dismiss();

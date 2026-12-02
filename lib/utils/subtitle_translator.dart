@@ -445,12 +445,16 @@ abstract final class SubtitleTranslator {
     } catch (_) {}
   }
 
-  /// 清空全部字幕翻译缓存（整段 vtt 与分批文本）
+  /// 清空全部字幕翻译缓存（逐句译文、整段 vtt 与旧的分批文本）
   static Future<void> clearAllVttCache() async {
     try {
       final keys = GStorage.localCache.keys
-          .where((k) =>
-              '$k'.startsWith('sub_vtt_') || '$k'.startsWith('sub_trans_'))
+          .where((k) {
+            final s = '$k';
+            return s.startsWith('sub_vtt_') ||
+                s.startsWith('sub_trans_') ||
+                s.startsWith('sub_line_');
+          })
           .toList();
       for (final k in keys) {
         await GStorage.localCache.delete(k);

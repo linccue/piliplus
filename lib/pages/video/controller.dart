@@ -1227,24 +1227,32 @@ class VideoDetailController extends GetxController
     ];
     if (!SubtitleTranslator.needTranslate(sources)) return null;
 
-    SmartDialog.showLoading(msg: '正在翻译字幕');
-    List? out;
+    final quiet = SubtitleTranslator.isFullyCached(body);
+    if (!quiet) SmartDialog.showLoading(msg: '正在翻译字幕');
+    List<Map<String, dynamic>>? out;
+    var missing = -1;
     try {
-      out = await SubtitleTranslator.translate(body);
+      final res = await SubtitleTranslator.translate(body);
+      out = res?.items;
+      missing = res?.missing ?? -1;
     } catch (_) {
       out = null;
     } finally {
-      SmartDialog.dismiss();
+      if (!quiet) SmartDialog.dismiss();
     }
     if (out == null) {
       SmartDialog.showToast('字幕翻译失败，已使用原文');
       return null;
     }
-    SmartDialog.showToast('字幕已翻译');
-    try {
-      final vtt = await compute<List, String>(SubtitleUtils.json2Vtt, out);
-      await SubtitleTranslator.writeVttCache(cacheId, vtt);
-    } catch (_) {}
+    if (!quiet) {
+      SmartDialog.showToast(missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替');
+    }
+    if (missing == 0) {
+      try {
+        final vtt = await compute<List, String>(SubtitleUtils.json2Vtt, out);
+        await SubtitleTranslator.writeVttCache(cacheId, vtt);
+      } catch (_) {}
+    }
     return out;
   }
 
@@ -1273,14 +1281,18 @@ class VideoDetailController extends GetxController
       return null;
     }
 
-    SmartDialog.showLoading(msg: '正在翻译字幕');
+    final quiet = SubtitleTranslator.isFullyCached(items);
+    if (!quiet) SmartDialog.showLoading(msg: '正在翻译字幕');
     List<Map<String, dynamic>>? translated;
+    var missing = -1;
     try {
-      translated = await SubtitleTranslator.translate(items);
+      final res = await SubtitleTranslator.translate(items);
+      translated = res?.items;
+      missing = res?.missing ?? -1;
     } catch (_) {
       translated = null;
     } finally {
-      SmartDialog.dismiss();
+      if (!quiet) SmartDialog.dismiss();
     }
     if (translated == null) {
       SmartDialog.showToast('字幕翻译失败，已使用原文');
@@ -1290,8 +1302,14 @@ class VideoDetailController extends GetxController
       SubtitleUtils.json2Vtt,
       translated,
     );
-    SmartDialog.showToast('字幕已翻译');
-    await SubtitleTranslator.writeVttCache(cacheId, vtt);
+    if (!quiet) {
+      SmartDialog.showToast(
+        missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替',
+      );
+    }
+    if (missing == 0) {
+      await SubtitleTranslator.writeVttCache(cacheId, vtt);
+    }
     return vtt;
   }
 
@@ -1351,25 +1369,31 @@ class VideoDetailController extends GetxController
     final quiet = SubtitleTranslator.isFullyCached(body);
     if (!quiet) SmartDialog.showLoading(msg: '正在翻译字幕');
     String? vtt;
-    var failed = true;
+    var missing = -1;
     try {
-      final translated = await SubtitleTranslator.translate(body);
+      final res = await SubtitleTranslator.translate(body);
       if (isClosed) return null;
-      failed = translated == null;
+      missing = res?.missing ?? -1;
       vtt = await compute<List, String>(
         SubtitleUtils.json2Vtt,
-        translated ?? body,
+        res?.items ?? body,
       );
     } catch (_) {
-      failed = true;
+      missing = -1;
       try {
         vtt = await compute<List, String>(SubtitleUtils.json2Vtt, body);
       } catch (_) {}
     } finally {
       if (!quiet) SmartDialog.dismiss();
     }
-    SmartDialog.showToast(failed ? '字幕翻译失败，已使用原文' : '字幕已翻译');
-    if (!failed && vtt != null) {
+    if (!quiet) {
+      SmartDialog.showToast(
+        missing < 0
+            ? '字幕翻译失败，已使用原文'
+            : (missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替'),
+      );
+    }
+    if (missing == 0 && vtt != null) {
       await SubtitleTranslator.writeVttCache(url, vtt);
     }
     return vtt;

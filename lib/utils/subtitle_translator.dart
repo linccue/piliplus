@@ -65,8 +65,13 @@ abstract final class SubtitleTranslator {
     return latin > han;
   }
 
-  /// 翻译 B 站字幕 body（`[{from,to,content}]`），返回同样结构的列表
-  static Future<List<Map<String, dynamic>>?> translate(List body) async {
+  /// 翻译 B 站字幕 body（`[{from,to,content}]`），返回同样结构的列表。
+  ///
+  /// 逐条缓存、逐条降级：已经译过的句子直接复用（同一句话在任何视频里都通用），
+  /// 个别句子翻不出来时保留原文并计入 `missing`，不会让整段翻译失败。
+  static Future<({List<Map<String, dynamic>> items, int missing})?> translate(
+    List body,
+  ) async {
     final sources = <String>[];
     for (final item in body) {
       sources.add(item is Map ? '${item['content'] ?? ''}'.trim() : '');
@@ -74,22 +79,27 @@ abstract final class SubtitleTranslator {
     if (sources.isEmpty) return null;
 
     final results = await _translateLines(sources);
-    if (results == null || results.length != sources.length) return null;
 
     final keepOriginal = Pref.subtitleTranslateMode == 0;
     final out = <Map<String, dynamic>>[];
+    var missing = 0;
     for (var i = 0; i < body.length; i++) {
       final item = body[i];
       if (item is! Map) return null;
       final src = sources[i];
-      final dst = results[i].trim();
+      final dst = results[i]?.trim();
+      if (dst == null) {
+        missing++;
+        out.add({'from': item['from'], 'to': item['to'], 'content': src});
+        continue;
+      }
       out.add({
         'from': item['from'],
         'to': item['to'],
         'content': dst.isEmpty ? src : (keepOriginal ? '$src\n$dst' : dst),
       });
     }
-    return out;
+    return (items: out, missing: missing);
   }
 
   /// 测试接口：先试主通道，失败再试备用通道
@@ -121,36 +131,56 @@ abstract final class SubtitleTranslator {
     return (ok: false, text: '', viaFallback: true);
   }
 
-  static Future<List<String>?> _translateLines(List<String> lines) async {
-    final out = <String>[];
-    for (var start = 0; start < lines.length; start += _batchSize) {
-      final end = math.min(start + _batchSize, lines.length);
-      final res = await _translateBatch(lines.sublist(start, end));
-      if (res == null) return null;
-      out.addAll(res);
+  /// 逐条翻译：先查本地逐句缓存，只把没译过的送去接口。
+  /// 返回与 [lines] 等长的列表，`null` 表示这句这次没翻出来。
+  static Future<List<String?>> _translateLines(List<String> lines) async {
+    final out = List<String?>.filled(lines.length, null);
+    final pendingTexts = <String>[];
+    final seen = <String>{};
+    for (var i = 0; i < lines.length; i++) {
+      final src = lines[i];
+      if (src.isEmpty) {
+        out[i] = '';
+        continue;
+      }
+      final cached = _readLineCache(src);
+      if (cached != null) {
+        out[i] = cached;
+        continue;
+      }
+      // 同一段字幕里重复出现的句子只请求一次
+      if (seen.add(src)) pendingTexts.add(src);
+    }
+
+    final resolved = <String, String>{};
+    for (var start = 0; start < pendingTexts.length; start += _batchSize) {
+      final end = math.min(start + _batchSize, pendingTexts.length);
+      await _translateRange(pendingTexts.sublist(start, end), resolved);
+    }
+    for (var i = 0; i < lines.length; i++) {
+      out[i] ??= resolved[lines[i]];
     }
     return out;
   }
 
-  /// 带缓存与二分降级：整批失败就拆半重试，避免个别超长句子拖死整集
-  static Future<List<String>?> _translateBatch(List<String> batch) async {
-    final key = _cacheKey(batch);
-    final cached = _readCache(key, batch.length);
-    if (cached != null) return cached;
-
+  /// 翻译一批文本：整批失败就二分重试，仍失败的句子留空（下次只补这些）
+  static Future<void> _translateRange(
+    List<String> batch,
+    Map<String, String> resolved,
+  ) async {
     final res = await _request(batch);
-    if (res != null) {
-      await _writeCache(key, res);
-      return res;
+    if (res != null && res.length == batch.length) {
+      for (var i = 0; i < batch.length; i++) {
+        final dst = res[i].trim();
+        resolved[batch[i]] = dst;
+        await _writeLineCache(batch[i], dst);
+      }
+      return;
     }
-    if (batch.length == 1) return null;
-
+    if (batch.length == 1) return;
     final mid = batch.length ~/ 2;
-    final left = await _translateBatch(batch.sublist(0, mid));
-    if (left == null) return null;
-    final right = await _translateBatch(batch.sublist(mid));
-    if (right == null) return null;
-    return [...left, ...right];
+    await _translateRange(batch.sublist(0, mid), resolved);
+    await _translateRange(batch.sublist(mid), resolved);
   }
 
   static Future<List<String>?> _request(List<String> batch) async {
@@ -298,28 +328,28 @@ abstract final class SubtitleTranslator {
     return s;
   }
 
-  static String _cacheKey(List<String> batch) {
-    final raw =
-        '${Pref.subtitleTranslateBaseUrl.trim()}'
-        '|${Pref.subtitleTranslateModel.trim()}'
-        '|${batch.join('\u0001')}';
-    return 'sub_trans_${sha1.convert(utf8.encode(raw))}';
-  }
+  // ===== 逐句译文缓存 =====
+  // 键只跟「原文 + 缓存版本」有关，不绑字幕地址、不绑批次划分、不绑通道：
+  // 同一句话在任何视频、任何字幕文件里译过一次就直接复用，重进视频不会重译。
+  static const String _lineCacheVersion = 'v1';
 
-  static List<String>? _readCache(String key, int length) {
-    final cached = GStorage.localCache.get(key);
-    if (cached is! String || cached.isEmpty) return null;
+  static String _lineKey(String src) =>
+      'sub_line_${sha1.convert(utf8.encode('$_lineCacheVersion\u0001$src'))}';
+
+  static String? _readLineCache(String src) {
+    if (src.isEmpty) return '';
     try {
-      final list = (jsonDecode(cached) as List).cast<String>();
-      return list.length == length ? list : null;
+      final value = GStorage.localCache.get(_lineKey(src));
+      return value is String ? value : null;
     } catch (_) {
       return null;
     }
   }
 
-  static Future<void> _writeCache(String key, List<String> value) async {
+  static Future<void> _writeLineCache(String src, String dst) async {
+    if (src.isEmpty) return;
     try {
-      await GStorage.localCache.put(key, jsonEncode(value));
+      await GStorage.localCache.put(_lineKey(src), dst);
     } catch (_) {}
   }
 
@@ -358,19 +388,16 @@ abstract final class SubtitleTranslator {
     return 'sub_vtt_${sha1.convert(utf8.encode(raw))}';
   }
 
-  /// 该字幕的每一批是否都已经有译文（用于重载时不再弹「正在翻译字幕」）
+  /// 该字幕的每一句是否都已经有译文（用于重载时不再弹「正在翻译字幕」）
   static bool isFullyCached(List body) {
-    final sources = <String>[
-      for (final item in body)
-        item is Map ? '${item['content'] ?? ''}'.trim() : '',
-    ];
-    if (sources.isEmpty) return false;
-    for (var start = 0; start < sources.length; start += _batchSize) {
-      final end = math.min(start + _batchSize, sources.length);
-      final batch = sources.sublist(start, end);
-      if (_readCache(_cacheKey(batch), batch.length) == null) return false;
+    var any = false;
+    for (final item in body) {
+      final src = item is Map ? '${item['content'] ?? ''}'.trim() : '';
+      if (src.isEmpty) continue;
+      any = true;
+      if (_readLineCache(src) == null) return false;
     }
-    return true;
+    return any;
   }
 
   /// 读取已缓存的翻译后 vtt；没有命中返回 null

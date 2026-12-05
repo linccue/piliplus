@@ -1131,6 +1131,37 @@ class VideoDetailController extends GetxController
   final RxBool subtitleTranslating = false.obs;
   final RxBool subtitleTranslateFailed = false.obs;
 
+  /// 当前字幕已译句数 / 总句数，用于百分比与「翻译字幕（AI）」是否可选
+  final RxInt subtitleTranslatedLines = 0.obs;
+  final RxInt subtitleTotalLines = 0.obs;
+
+  /// 已译百分比 0~100
+  int get subtitleTranslatedPercent {
+    final total = subtitleTotalLines.value;
+    if (total <= 0) return subtitleTranslating.value ? 0 : 0;
+    final v = (subtitleTranslatedLines.value / total * 100).round();
+    return v.clamp(0, 100);
+  }
+
+  /// 还没译的百分比 0~100
+  int get subtitleUntranslatedPercent =>
+      subtitleTotalLines.value <= 0 ? 100 : 100 - subtitleTranslatedPercent;
+
+  /// 这条字幕有没有已经译好的内容（完全没有就不给「翻译字幕（AI）」选项）
+  bool get subtitleTranslateAvailable {
+    if (subtitleTranslating.value || _subTranslateSessionOn) return true;
+    if (subtitleTranslatedLines.value > 0) return true;
+    for (final e in subtitles) {
+      if (e.lan.startsWith('ai') || e.lan.contains('zh')) continue;
+      final url = e.subtitleUrl;
+      if (url == null || url.isEmpty) continue;
+      if (SubtitleTranslator.readVttCache(url) != null) return true;
+      final ratio = SubtitleTranslator.readRatio(url);
+      if (ratio != null && ratio.done > 0) return true;
+    }
+    return false;
+  }
+
   /// 自动加载字幕时静默翻译，不弹进度框（避免一进视频就被弹层挡住）
   bool _silentTranslate = false;
 
@@ -1203,6 +1234,21 @@ class VideoDetailController extends GetxController
     if (subtitleTranslateOn != translating) {
       _subTranslateSessionOn = translating;
     }
+    // 已经翻过一部分：先告诉用户进度，缺的部分照旧显示原文
+    if (translating) {
+      final sub = subtitles[idx];
+      final url = sub.subtitleUrl;
+      final ratio = url == null || url.isEmpty
+          ? null
+          : SubtitleTranslator.readRatio(url);
+      final done = ratio?.done ?? subtitleTranslatedLines.value;
+      final total = ratio?.total ?? subtitleTotalLines.value;
+      if (total > 0 && done > 0 && done < total) {
+        SubtitleTranslateOverlay.showInfo(
+          '已翻译 ${(done / total * 100).round()}%，缺少的部分先显示原文',
+        );
+      }
+    }
     // 清掉内存里的旧字幕（可能是另一种语言或未翻译版本）
     vttSubtitles.clear();
     await setSubtitle(idx + 1);
@@ -1211,6 +1257,9 @@ class VideoDetailController extends GetxController
   /// 继续翻译当前字幕里没翻出来的句子（已译句直接复用，只补缺失）
   Future<void> retrySubtitleTranslate() async {
     dismissSubtitleTranslateDialog();
+    // 从设置行点「继续翻译」时开关可能还是关的，先把它打开
+    _subTranslateSessionOn = true;
+    subtitleTranslateFailed.value = false;
     final index = vttSubtitlesIndex.value;
     if (index == 0) return;
     if (index == -2) {
@@ -1343,6 +1392,15 @@ class VideoDetailController extends GetxController
       SmartDialog.showToast(missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替');
     }
     subtitleMissingCount.value = missing > 0 ? missing : 0;
+    if (out.isNotEmpty) {
+      subtitleTotalLines.value = out.length;
+      subtitleTranslatedLines.value = missing > 0 ? out.length - missing : out.length;
+      await SubtitleTranslator.saveRatio(
+        cacheId,
+        subtitleTranslatedLines.value,
+        out.length,
+      );
+    }
     if (missing == 0) {
       try {
         final vtt = await compute<List, String>(SubtitleUtils.json2Vtt, out);
@@ -1415,6 +1473,14 @@ class VideoDetailController extends GetxController
     if (missing == 0) {
       await SubtitleTranslator.writeVttCache(cacheId, vtt);
     }
+    subtitleTotalLines.value = translated.length;
+    subtitleTranslatedLines.value =
+        missing > 0 ? translated.length - missing : translated.length;
+    await SubtitleTranslator.saveRatio(
+      cacheId,
+      subtitleTranslatedLines.value,
+      translated.length,
+    );
     subtitleMissingCount.value = missing > 0 ? missing : 0;
     return vtt;
   }
@@ -1428,6 +1494,8 @@ class VideoDetailController extends GetxController
     subtitleMissingCount.value = 0;
     subtitleTranslateFailed.value = false;
     subtitleTranslating.value = false;
+    subtitleTranslatedLines.value = 0;
+    subtitleTotalLines.value = 0;
     if (index <= 0) {
       await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
       vttSubtitlesIndex.value = index;
@@ -1473,11 +1541,31 @@ class VideoDetailController extends GetxController
     // 译过一次就直接用本地缓存，不再联网重译
     // （缓存键已剔除 auth_key，重进视频 / 重开 App 都能命中）
     final cached = SubtitleTranslator.readVttCache(url);
-    if (cached != null) return cached;
+    if (cached != null) {
+      final ratio = SubtitleTranslator.readRatio(url);
+      if (ratio != null) {
+        subtitleTranslatedLines.value = ratio.done;
+        subtitleTotalLines.value = ratio.total;
+      }
+      return cached;
+    }
 
     final body = await VideoHttp.getSubtitleBody(url);
     if (isClosed) return null;
     if (body == null || body.isEmpty) return VideoHttp.getSubtitles(url);
+
+    // 记下已经译好的比例：缺句时先告知用户，缺的部分依旧显示原文
+    final stats = SubtitleTranslator.cachedLineStats(body);
+    subtitleTranslatedLines.value = stats.done;
+    subtitleTotalLines.value = stats.total;
+    if (stats.done > 0) {
+      await SubtitleTranslator.saveRatio(url, stats.done, stats.total);
+      if (stats.done < stats.total) {
+        SubtitleTranslateOverlay.showInfo(
+          '已翻译 ${(stats.done / stats.total * 100).round()}%，缺少的部分先显示原文',
+        );
+      }
+    }
 
     // 原文先上屏，避免翻译期间一直没字幕；译好后原地替换
     if (index != null) {
@@ -1537,6 +1625,12 @@ class VideoDetailController extends GetxController
     }
     if (isClosed) return;
     if (missing == 0) await SubtitleTranslator.writeVttCache(url, vtt);
+
+    final total = body.length;
+    final doneLines = missing > 0 ? total - missing : total;
+    subtitleTotalLines.value = total;
+    subtitleTranslatedLines.value = doneLines;
+    await SubtitleTranslator.saveRatio(url, doneLines, total);
 
     // 用户可能已经切到别的字幕条，只有还在这一条时才替换
     if (vttSubtitlesIndex.value != index) return;

@@ -551,6 +551,48 @@ abstract final class SubtitleTranslator {
     return any;
   }
 
+  /// 该字幕里已经译好的句数与总句数（只看逐句缓存，不发请求）
+  static ({int done, int total}) cachedLineStats(List body) {
+    var total = 0;
+    var done = 0;
+    for (final item in body) {
+      final src = item is Map ? '${item['content'] ?? ''}'.trim() : '';
+      if (src.isEmpty) continue;
+      total++;
+      if (_readLineCache(src) != null) done++;
+    }
+    return (done: done, total: total);
+  }
+
+  /// 记下某条字幕上次的翻译比例，菜单不用拉字幕也能知道翻过没有
+  static Future<void> saveRatio(String url, int done, int total) async {
+    try {
+      await GStorage.localCache.put(
+        _ratioKey(url),
+        '$done,$total',
+      );
+    } catch (_) {}
+  }
+
+  /// 读取上次记下的翻译比例；没有记录返回 null
+  static ({int done, int total})? readRatio(String url) {
+    try {
+      final v = GStorage.localCache.get(_ratioKey(url));
+      if (v is! String) return null;
+      final p = v.split(',');
+      if (p.length != 2) return null;
+      final done = int.tryParse(p[0]) ?? 0;
+      final total = int.tryParse(p[1]) ?? 0;
+      if (total <= 0) return null;
+      return (done: done, total: total);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _ratioKey(String url) =>
+      'sub_ratio_${sha1.convert(utf8.encode(normalizeUrl(url)))}';
+
   /// 读取已缓存的翻译后 vtt；没有命中返回 null
   static String? readVttCache(String url) {
     try {

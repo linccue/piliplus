@@ -1357,15 +1357,23 @@ class HeaderControlState extends State<HeaderControl>
                       final failed =
                           videoDetailCtr.subtitleTranslateFailed.value;
                       final on = videoDetailCtr.subtitleTranslateOn;
+                      final total = videoDetailCtr.subtitleTotalLines.value;
+                      final donePct =
+                          videoDetailCtr.subtitleTranslatedPercent;
+                      final leftPct =
+                          videoDetailCtr.subtitleUntranslatedPercent;
                       final label = translating
-                          ? '正在翻译…'
+                          ? '翻译中 $donePct%'
                           : failed
                           ? '翻译失败，可重试'
-                          : (on && missing > 0)
-                          ? '还有 $missing 句没翻译'
-                          : '没有缺句';
-                      final canRetry =
-                          on && !translating && (failed || missing > 0);
+                          : missing > 0
+                          ? '还有 $leftPct% 没翻译'
+                          : (total > 0 && donePct >= 100)
+                          ? '翻译完成'
+                          : on
+                          ? '翻译完成'
+                          : '未翻译';
+                      final canRetry = !translating && (failed || missing > 0);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Row(

@@ -1,99 +1,175 @@
+import 'dart:async';
+
 import 'package:PiliPlus/utils/subtitle_translator.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 
-const String _dialogTag = 'subtitle_translate_dialog';
+/// 字幕翻译进度卡片。
+///
+/// 以前用 SmartDialog 弹层：它会加一层全屏遮罩，关得快一点遮罩就留在屏幕上，
+/// 整块视频变成灰屏（而且卡片本身也可能被盖住）。这里改成直接往 Overlay
+/// 里插一张不带任何遮罩的小卡片，视频和字幕照常显示。
+abstract final class SubtitleTranslateOverlay {
+  static OverlayEntry? _entry;
+  static Timer? _timer;
+  static final ValueNotifier<int> _percent = ValueNotifier<int>(0);
+  static final ValueNotifier<String?> _message = ValueNotifier<String?>(null);
+  static SubtitleTranslateJob? _job;
 
-/// 弹出带百分比的字幕翻译进度框，[SubtitleTranslateJob.cancel] 可中断
-void showSubtitleTranslateDialog(SubtitleTranslateJob job) {
-  job.dialogPending = true;
-  // 稍等再弹：自动翻译时若整段瞬间结束（全部失败/全部缓存），
-  // show 后立刻 dismiss 会把 SmartDialog 的遮罩留在屏幕上。
-  Future<void>.delayed(const Duration(milliseconds: 350), () {
-    if (!job.dialogPending) return;
-    job.dialogShown = true;
-    SmartDialog.show(
-      tag: _dialogTag,
-      animationType: SmartAnimationType.centerFade_otherSlide,
-      // 不画遮罩：字幕翻译进度只是小卡片，遮住视频会变成一层灰屏
-      maskColor: Colors.transparent,
-      keepSingle: true,
-      builder: (context) => SubtitleTranslateDialogView(job: job),
-    );
-  });
-}
-
-void dismissSubtitleTranslateDialog([SubtitleTranslateJob? job]) {
-  job?.dialogPending = false;
-  if (job == null || job.dialogShown) {
-    SmartDialog.dismiss(tag: _dialogTag);
+  static OverlayState? get _overlay {
+    final ctx = Get.context;
+    if (ctx == null) return null;
+    final ov = Overlay.maybeOf(ctx, rootOverlay: true);
+    return ov ?? Overlay.maybeOf(ctx);
   }
-  job?.dialogShown = false;
-}
 
-class SubtitleTranslateDialogView extends StatelessWidget {
-  const SubtitleTranslateDialogView({super.key, required this.job});
+  /// 显示「翻译中 xx%」卡片，[job] 取消时同步移除
+  static void showProgress(SubtitleTranslateJob job, {String? title}) {
+    _job = job;
+    _message.value = title;
+    _percent.value = job.percent;
+    _timer?.cancel();
+    job.done.removeListener(_onJobProgress);
+    job.done.addListener(_onJobProgress);
+    _ensureEntry();
+  }
 
-  final SubtitleTranslateJob job;
+  static void _onJobProgress() {
+    _percent.value = _job?.percent ?? 0;
+    _entry?.markNeedsBuild();
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = ColorScheme.of(context);
-    return AlertDialog(
-      title: const Text('正在翻译字幕'),
-      content: ValueListenableBuilder<int>(
-        valueListenable: job.done,
-        builder: (context, done, _) {
-          final total = job.totalLines <= 0 ? 1 : job.totalLines;
-          final processed = done.clamp(0, total);
-          final value = (processed / total).clamp(0.0, 1.0).toDouble();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    '${(value * 100).floor()}%',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.primary,
+  /// 收起进度卡片
+  static void hideProgress([SubtitleTranslateJob? job]) {
+    if (job != null && !identical(job, _job)) return;
+    _job?.done.removeListener(_onJobProgress);
+    _job = null;
+    _removeEntry();
+  }
+
+  /// 提示类卡片（如「已翻译 45%，缺少的部分先显示原文」），几秒后自动消失
+  static void showInfo(String text, {Duration duration = const Duration(seconds: 3)}) {
+    _message.value = text;
+    _percent.value = -1;
+    _timer?.cancel();
+    _ensureEntry();
+    _timer = Timer(duration, _removeEntry);
+  }
+
+  static void _ensureEntry() {
+    if (_entry != null) {
+      _entry!.markNeedsBuild();
+      return;
+    }
+    final ov = _overlay;
+    if (ov == null) return;
+    final entry = OverlayEntry(builder: _build);
+    _entry = entry;
+    ov.insert(entry);
+  }
+
+  static void _removeEntry() {
+    _timer?.cancel();
+    _timer = null;
+    final e = _entry;
+    _entry = null;
+    try {
+      e?.remove();
+    } catch (_) {}
+    _job = null;
+  }
+
+  static Widget _build(BuildContext context) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 96,
+      child: IgnorePointer(
+        ignoring: false,
+        child: Center(
+          child: ValueListenableBuilder<String?>(
+            valueListenable: _message,
+            builder: (context, message, _) {
+              return ValueListenableBuilder<int>(
+                valueListenable: _percent,
+                builder: (context, percent, _) {
+                  final translating = percent >= 0;
+                  return Material(
+                    color: Colors.black.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 10, 10),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                translating
+                                    ? '翻译中 $percent%'
+                                    : (message ?? ''),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              if (translating) ...[
+                                const SizedBox(height: 6),
+                                SizedBox(
+                                  width: 150,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(3),
+                                    child: LinearProgressIndicator(
+                                      value: percent / 100,
+                                      minHeight: 4,
+                                      backgroundColor: Colors.white24,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          if (translating) ...[
+                            const SizedBox(width: 14),
+                            TextButton(
+                              onPressed: () {
+                                _job?.cancel();
+                                hideProgress(_job);
+                              },
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 32),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                              ),
+                              child: const Text(
+                                '取消',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '$processed/$total 句',
-                    style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(value: value, minHeight: 6),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                '长视频需要几十次请求，可随时取消，已翻好的句子下次直接用。',
-                style: TextStyle(fontSize: 12, color: colorScheme.outline),
-              ),
-            ],
-          );
-        },
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            job.cancel();
-            dismissSubtitleTranslateDialog();
-          },
-          child: Text(
-            '取消翻译',
-            style: TextStyle(color: colorScheme.outline),
+                  );
+                },
+              );
+            },
           ),
         ),
-      ],
+      ),
     );
   }
 }
+
+/// 兼容旧调用名
+void showSubtitleTranslateDialog(SubtitleTranslateJob job) =>
+    SubtitleTranslateOverlay.showProgress(job);
+
+void dismissSubtitleTranslateDialog([SubtitleTranslateJob? job]) =>
+    SubtitleTranslateOverlay.hideProgress(job);

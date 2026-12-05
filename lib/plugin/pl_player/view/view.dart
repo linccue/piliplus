@@ -677,10 +677,12 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
           if (videoDetailController.subtitles.isNotEmpty) {
             final val = videoDetailController.vttSubtitlesIndex.value;
             // 0 关闭；-1 原字幕；-2 翻译字幕（AI）
-            // 只有存在非 AI 的外语原字幕时才提供翻译
-            final canTranslate = videoDetailController.subtitles.any(
+            // 要有非 AI 的外语原字幕，且这条字幕已经有译文才提供翻译
+            final hasForeign = videoDetailController.subtitles.any(
               (e) => !e.lan.startsWith('ai') && !e.lan.contains('zh'),
             );
+            final canTranslate =
+                hasForeign && videoDetailController.subtitleTranslateAvailable;
             final translateOn = videoDetailController.subtitleTranslateOn;
             var originalIndex = videoDetailController.subtitles.indexWhere(
               (e) => !e.lan.startsWith('ai'),

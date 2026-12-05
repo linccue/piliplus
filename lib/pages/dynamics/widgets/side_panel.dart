@@ -3,6 +3,7 @@ import 'package:PiliPlus/http/fav.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/user.dart';
 import 'package:PiliPlus/models_new/fav/fav_detail/media.dart';
+import 'package:PiliPlus/models_new/fav/fav_folder/list.dart';
 import 'package:PiliPlus/models_new/later/list.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
@@ -48,42 +49,56 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
   }
 
   Future<void> _loadFav() async {
-    final folderRes = await FavHttp.userfavFolder(
-      pn: 1,
-      ps: 20,
-      mid: Accounts.main.mid,
-    );
-    if (!mounted) return;
-    if (folderRes case Success(:final response)) {
-      final list = response.list;
-      final folder = (list != null && list.isNotEmpty) ? list.first : null;
-      if (folder == null) return;
-      final detailRes = await FavHttp.userFavFolderDetail(
-        mediaId: folder.id,
+    try {
+      final folderRes = await FavHttp.userfavFolder(
         pn: 1,
-        ps: _limit,
+        ps: 20,
+        mid: Accounts.main.mid,
       );
       if (!mounted) return;
-      setState(() {
-        _favTitle = folder.title;
-        _favId = folder.id;
-        _favTotal = folder.mediaCount;
-        if (detailRes case Success(:final response)) {
-          _favs = response.medias ?? const [];
+      if (folderRes case Success(:final response)) {
+        final list = response.list;
+        if (list == null || list.isEmpty) return;
+        // 优先自己创建的收藏夹（默认收藏夹），避免拿到别人共享的夹子无权限
+        FavFolderInfo? found;
+        for (final f in list) {
+          if (f.mid == Accounts.main.mid) {
+            found = f;
+            break;
+          }
         }
-      });
+        final FavFolderInfo folder = found ?? list.first;
+        final detailRes = await FavHttp.userFavFolderDetail(
+          mediaId: folder.id,
+          pn: 1,
+          ps: _limit,
+        );
+        if (!mounted) return;
+        setState(() {
+          _favTitle = folder.title;
+          _favId = folder.id;
+          _favTotal = folder.mediaCount;
+          if (detailRes case Success(:final response)) {
+            _favs = response.medias ?? const [];
+          }
+        });
+      }
+    } catch (_) {
+      // 收藏夹拉取失败不影响动态主列表，保持空态
     }
   }
 
   Future<void> _loadLater() async {
-    final res = await UserHttp.seeYouLater(page: 1, ps: _limit);
-    if (!mounted) return;
-    if (res case Success(:final response)) {
-      setState(() {
-        _laters = response.list ?? const [];
-        _laterTotal = response.count ?? _laters.length;
-      });
-    }
+    try {
+      final res = await UserHttp.seeYouLater(page: 1, ps: _limit);
+      if (!mounted) return;
+      if (res case Success(:final response)) {
+        setState(() {
+          _laters = response.list ?? const [];
+          _laterTotal = response.count ?? _laters.length;
+        });
+      }
+    } catch (_) {}
   }
 
   @override

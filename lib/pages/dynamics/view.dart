@@ -148,6 +148,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         viewportWidth >= 1080;
 
     if (useDesktopLayout) {
+      final Widget pageView = child;
       child = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -170,7 +171,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                           top: 12,
                           width: colW,
                           bottom: 12,
-                          child: child,
+                          child: pageView,
                         ),
                         Positioned(
                           left: sideLeft,
@@ -192,7 +193,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                           Expanded(
                             child: Padding(
                               padding: const EdgeInsets.only(top: 12),
-                              child: child,
+                              child: pageView,
                             ),
                           ),
                           const SizedBox(width: 20),

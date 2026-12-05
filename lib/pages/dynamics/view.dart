@@ -7,11 +7,14 @@ import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/dynamics/up.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
+import 'package:PiliPlus/pages/dynamics/widgets/side_panel.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/up_panel.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
+import 'package:PiliPlus/utils/global_data.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -55,9 +58,9 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         ),
       );
 
-  Widget upPanelPart(ColorScheme colorScheme) {
+  Widget upPanelPart(ColorScheme colorScheme, {bool onlyLive = false}) {
     final isTop = upPanelPosition == .top;
-    final needBg = upPanelPosition.index > 2;
+    final needBg = onlyLive || upPanelPosition.index > 2;
     return Material(
       type: needBg ? .canvas : .transparency,
       color: needBg ? colorScheme.surface : null,
@@ -73,19 +76,26 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
             return false;
           },
           child: Obx(
-            () => _buildUpPanel(_dynamicsController.loadingState.value),
+            () => _buildUpPanel(
+              _dynamicsController.loadingState.value,
+              onlyLive: onlyLive,
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildUpPanel(LoadingState<FollowUpModel> upState) {
+  Widget _buildUpPanel(
+    LoadingState<FollowUpModel> upState, {
+    bool onlyLive = false,
+  }) {
     return switch (upState) {
       Loading() => const SizedBox.shrink(),
       Success(:final response) => UpPanel(
         upData: response,
         dynamicsController: _dynamicsController,
+        onlyLive: onlyLive,
       ),
       Error() => Center(
         child: IconButton(
@@ -132,7 +142,43 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
           .toList(),
     );
 
-    switch (upPanelPosition) {
+    final double viewportWidth = MediaQuery.sizeOf(context).width;
+    final bool useDesktopLayout = PlatformUtils.isDesktop &&
+        !GlobalData().dynamicsWaterfallFlow &&
+        viewportWidth >= 1080;
+
+    if (useDesktopLayout) {
+      child = Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          upPanelPart(colorScheme, onlyLive: true),
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: child,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  child: SizedBox(
+                    width: 300,
+                    child: const DynamicsSidePanel(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      );
+      actions = _createAvatarBtn();
+    } else {
+      switch (upPanelPosition) {
       case .top:
         child = Column(
           children: [upPanelPart(colorScheme), Expanded(child: child)],
@@ -156,6 +202,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         endDrawer = upPanelPart(colorScheme);
         leading = _createAvatarBtn(isRight: false);
         actions = const EndDrawerButton();
+      }
     }
 
     // ===== 插入无痕模式图标 =====

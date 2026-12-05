@@ -4,6 +4,7 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_constrained_cross_axis.dart';
 import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/grid.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:flutter/rendering.dart' show SliverConstraints;
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart'
     show SliverSimpleGridDelegate;
@@ -19,7 +20,7 @@ mixin DynMixin {
       return child;
     }
     return CenteredSliverConstrainedCrossAxis(
-      maxExtent: Grid.smallCardWidth * 2,
+      maxExtent: PlatformUtils.isDesktop ? 720 : Grid.smallCardWidth * 2,
       sliver: child,
     );
   }

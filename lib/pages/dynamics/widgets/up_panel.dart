@@ -17,10 +17,14 @@ class UpPanel extends StatefulWidget {
     super.key,
     required this.upData,
     required this.dynamicsController,
+    this.onlyLive = false,
   });
 
   final FollowUpModel upData;
   final DynamicsController dynamicsController;
+
+  /// 桌面端左栏：只展示「已关注且正在直播」的 UP
+  final bool onlyLive;
 
   @override
   State<UpPanel> createState() => _UpPanelState();
@@ -38,6 +42,30 @@ class _UpPanelState extends State<UpPanel> {
     final upData = widget.upData;
     final upList = upData.upList;
     final liveList = upData.liveUsers?.items;
+    if (widget.onlyLive) {
+      if (liveList == null || liveList.isEmpty) {
+        return Center(
+          child: Icon(
+            Icons.live_tv_outlined,
+            size: 20,
+            color: theme.colorScheme.outline,
+          ),
+        );
+      }
+      return CustomScrollView(
+        scrollDirection: .vertical,
+        physics: const AlwaysScrollableScrollPhysics(),
+        controller: controller.scrollController,
+        slivers: [
+          SliverList.builder(
+            itemCount: liveList.length,
+            itemBuilder: (context, index) {
+              return upItemBuild(theme, liveList[index]);
+            },
+          ),
+        ],
+      );
+    }
     return CustomScrollView(
       scrollDirection: isTop ? .horizontal : .vertical,
       physics: const AlwaysScrollableScrollPhysics(),

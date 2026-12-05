@@ -233,7 +233,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   }
 
   Widget _buildItem(ThemeData theme, ReplyInfo reply, int depth) {
-    final isOpen = _expanded.contains(reply.rpid.toInt());
+    final isOpen = _expanded.contains(reply.id.toInt());
     final children = reply.replies;
     final total = reply.count.toInt();
     final pictures = reply.content.pictures;
@@ -323,7 +323,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
                     const SizedBox(height: 6),
                     InkWell(
                       onTap: () {
-                        final rp = reply.rpid.toInt();
+                        final rp = reply.id.toInt();
                         setState(() {
                           if (isOpen) {
                             _expanded.remove(rp);

@@ -195,7 +195,7 @@ class _UpPanelState extends State<UpPanel> {
           type: .avatar,
         ),
       );
-      if (isLive) {
+      if (isLive && !widget.onlyLive) {
         avatar = Stack(
           clipBehavior: .none,
           children: [

@@ -148,11 +148,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         viewportWidth >= 1080;
 
     if (useDesktopLayout) {
-      child = ColoredBox(
-        color: Theme.of(context).brightness == Brightness.dark
-            ? const Color(0xFF1B1316)
-            : const Color(0xFFFDF2F6),
-        child: Row(
+      child = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             upPanelPart(colorScheme, onlyLive: true),
@@ -183,8 +179,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
               ),
             ),
           ],
-        ),
-      );
+        );
       actions = _createAvatarBtn();
     } else {
       switch (upPanelPosition) {

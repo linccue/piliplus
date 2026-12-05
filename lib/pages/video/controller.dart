@@ -1522,6 +1522,16 @@ class VideoDetailController extends GetxController
           return;
         }
       }
+    } else {
+      // 已经加载过：把上次记下的翻译比例恢复出来，状态行才不会误报未翻译
+      final url = subtitles[index - 1].subtitleUrl;
+      final ratio = url == null || url.isEmpty
+          ? null
+          : SubtitleTranslator.readRatio(url);
+      if (ratio != null) {
+        subtitleTranslatedLines.value = ratio.done;
+        subtitleTotalLines.value = ratio.total;
+      }
     }
     if (subtitle == null) return;
     await _setSub(index, subtitle);

@@ -153,25 +153,24 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         children: [
           upPanelPart(colorScheme, onlyLive: true),
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 720),
-                      child: child,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1092),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: child),
+                    const SizedBox(width: 12),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 12, 16, 0),
+                      child: SizedBox(
+                        width: 340,
+                        child: const DynamicsSidePanel(),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: SizedBox(
-                    width: 300,
-                    child: const DynamicsSidePanel(),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ],

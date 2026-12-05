@@ -7,6 +7,8 @@ import 'package:PiliPlus/common/widgets/svg/play_icon.dart';
 import 'package:PiliPlus/models/common/badge_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/global_data.dart';
+import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 Widget videoSeasonWidget(
@@ -40,6 +42,123 @@ Widget videoSeasonWidget(
   } else {
     padding = EdgeInsets.zero;
   }
+
+  // 桌面宽屏单列：视频卡改横排（封面 208，右侧标题/播放量），一屏能放下更多卡片
+  final bool horizontal = !isDetail &&
+      floor == 1 &&
+      PlatformUtils.isDesktop &&
+      !GlobalData().dynamicsWaterfallFlow;
+  if (horizontal && video.cover != null) {
+    final cover = video.cover!;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 208,
+            child: AspectRatio(
+              aspectRatio: Style.aspectRatio,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: NetworkImgLayer(
+                      width: 208,
+                      height: 208 / Style.aspectRatio,
+                      src: cover,
+                      quality: 40,
+                    ),
+                  ),
+                  Positioned(
+                    top: 6.0,
+                    right: 6.0,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      spacing: 4,
+                      children: [
+                        if (video.badge?.text case final badge?)
+                          PBadge(
+                            text: badge,
+                            isStack: false,
+                            type: switch (badge) {
+                              '充电专属' => PBadgeType.error,
+                              _ => PBadgeType.primary,
+                            },
+                          ),
+                        SponsorBadge(
+                          bvid: switch (item.type) {
+                            'DYNAMIC_TYPE_AV' ||
+                            'DYNAMIC_TYPE_UGC_SEASON' => video.bvid,
+                            _ => null,
+                          },
+                          isStack: false,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (video.durationText case final durationText?)
+                    Positioned(
+                      right: 6,
+                      bottom: 6,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: Colors.black45,
+                          borderRadius: .all(.circular(4)),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 5,
+                            vertical: 1,
+                          ),
+                          child: Text(
+                            durationText,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (video.title case final title?)
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      height: 1.45,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                if (video.stat case final stat?) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    '${NumUtils.numFormat(stat.play)}播放 · ${NumUtils.numFormat(stat.danmu)}弹幕',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: theme.colorScheme.outline,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   return Padding(
     padding: padding,
     child: Column(

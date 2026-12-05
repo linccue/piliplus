@@ -99,6 +99,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
             total: _favTotal,
             expanded: _favExpand,
             hasMore: _favs.length > _collapsed,
+            onTitleTap: _openFav,
             onToggle: () => setState(() => _favExpand = !_favExpand),
             child: _buildFavList(theme),
           ),
@@ -109,6 +110,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
             total: _laterTotal,
             expanded: _laterExpand,
             hasMore: _laters.length > _collapsed,
+            onTitleTap: _openLater,
             onToggle: () => setState(() => _laterExpand = !_laterExpand),
             child: _buildLaterList(theme),
           ),
@@ -117,6 +119,16 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
     );
   }
 
+  void _openFav() {
+    if (_favId != 0) {
+      Get.toNamed('/favDetail?mediaId=$_favId');
+    } else {
+      Get.toNamed('/fav');
+    }
+  }
+
+  void _openLater() => Get.toNamed('/later');
+
   Widget _buildCard({
     required ThemeData theme,
     required String title,
@@ -124,6 +136,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
     required bool expanded,
     required bool hasMore,
     required VoidCallback onToggle,
+    VoidCallback? onTitleTap,
     required Widget child,
   }) {
     return Container(
@@ -143,14 +156,32 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: theme.colorScheme.onSurface,
+                  child: InkWell(
+                    onTap: onTitleTap,
+                    borderRadius: const BorderRadius.all(Radius.circular(6)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 16,
+                            color: theme.colorScheme.outline,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

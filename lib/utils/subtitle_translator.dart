@@ -151,15 +151,12 @@ abstract final class SubtitleTranslator {
       Map<String, String> resolved,
       int boundary,
     ) {
-      final done = job?.done.value ?? 0;
-      final totalLines = job?.totalLines ?? 0;
-      final pct = totalLines <= 0 ? 0 : (done * 100 / totalLines).floor();
       return buildItems(
         body,
         resolved,
         boundary,
         keepOriginal: keepOriginal,
-        loadingHint: pct <= 0 ? '中文字幕加载中…' : '中文字幕加载中… $pct%',
+        loadingHint: '中文字幕加载中…',
       );
     }
 
@@ -190,14 +187,8 @@ abstract final class SubtitleTranslator {
       final dst = results[i]?.trim();
       if (dst == null) {
         missing++;
-        // 没译出来的句子在字幕位置直接标出来，避免用户以为翻译卡住了
-        out.add({
-          'from': item['from'],
-          'to': item['to'],
-          'content': src.isEmpty
-              ? '中文字幕翻译失败，可在字幕设置里重试'
-              : '$src\n中文字幕翻译失败，可在字幕设置里重试',
-        });
+        // 确实没译出来的句子只显示原文，不加任何提示，才能跟「加载中」区分开
+        out.add({'from': item['from'], 'to': item['to'], 'content': src});
         continue;
       }
       out.add({
@@ -235,14 +226,17 @@ abstract final class SubtitleTranslator {
       final src = '${item['content'] ?? ''}'.trim();
       final dst = i < boundary ? resolved[src]?.trim() : null;
       final ready = dst != null && dst.isNotEmpty;
+      // 已经有译文、但还没轮到上屏：原文 + 加载中；没有译文：只显示原文
+      final pending = !ready &&
+          src.isNotEmpty &&
+          loadingHint != null &&
+          (resolved.containsKey(src) || _readLineCache(src) != null);
       items.add({
         'from': item['from'],
         'to': item['to'],
         'content': ready
             ? (keepOriginal ? '$src\n$dst' : dst)
-            : (loadingHint == null
-                ? src
-                : (src.isEmpty ? loadingHint : '$src\n$loadingHint')),
+            : (pending ? '$src\n$loadingHint' : src),
       });
     }
     return items;

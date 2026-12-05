@@ -676,44 +676,76 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         () {
           if (videoDetailController.subtitles.isNotEmpty) {
             final val = videoDetailController.vttSubtitlesIndex.value;
+            // 0 关闭；-1 原字幕；-2 翻译字幕（AI）
+            // 只有存在非 AI 的外语原字幕时才提供翻译
+            final canTranslate = videoDetailController.subtitles.any(
+              (e) => !e.lan.startsWith('ai') && !e.lan.contains('zh'),
+            );
+            final translateOn = videoDetailController.subtitleTranslateOn;
+            var originalIndex = videoDetailController.subtitles.indexWhere(
+              (e) => !e.lan.startsWith('ai'),
+            );
+            if (originalIndex == -1) originalIndex = 0;
+            final original =
+                videoDetailController.subtitles[originalIndex];
+            final originalName = (original.lanDoc?.isNotEmpty ?? false)
+                ? original.lanDoc!
+                : (original.lan.isNotEmpty ? original.lan : '原字幕');
+            final mode = val == 0
+                ? 0
+                : (val == -1 || !translateOn || !canTranslate)
+                    ? -1
+                    : -2;
             return PopupMenuButton<int>(
               tooltip: '字幕',
               requestFocus: false,
-              initialValue: val,
+              initialValue: mode,
               color: Colors.black.withValues(alpha: 0.8),
+              onSelected: videoDetailController.selectSubtitleMode,
               itemBuilder: (context) {
                 return [
-                  PopupMenuItem<int>(
+                  const PopupMenuItem<int>(
                     value: 0,
                     height: 35,
-                    onTap: () => videoDetailController.setSubtitle(0),
-                    child: const Text(
-                      "关闭字幕",
+                    child: Text(
+                      "关闭",
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 13,
                       ),
                     ),
                   ),
-                  ...videoDetailController.subtitles.mapIndexed((i, e) {
-                    return PopupMenuItem<int>(
-                      value: i + 1,
-                      height: 35,
-                      onTap: () => videoDetailController.setSubtitle(i + 1),
-                      child: Text(
-                        e.lanDoc ?? e.lan,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const .new(color: Colors.white, fontSize: 13),
+                  PopupMenuItem<int>(
+                    value: -1,
+                    height: 35,
+                    child: Text(
+                      originalName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13,
                       ),
-                    );
-                  }),
+                    ),
+                  ),
+                  if (canTranslate)
+                    const PopupMenuItem<int>(
+                      value: -2,
+                      height: 35,
+                      child: Text(
+                        "翻译字幕（AI）",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
                 ];
               },
               child: SizedBox(
                 width: widgetWidth,
                 height: 30,
-                child: val == 0
+                child: mode == 0
                     ? const Icon(
                         Icons.closed_caption_off_outlined,
                         size: 22,

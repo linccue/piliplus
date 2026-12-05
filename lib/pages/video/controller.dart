@@ -1138,15 +1138,56 @@ class VideoDetailController extends GetxController
   /// 切换本视频的字幕翻译开关，并立即重新加载当前字幕
   Future<void> setSubtitleTranslateEnabled(bool value) async {
     await GStorage.localCache.put(_subTranslateKey, value);
-    // 开启时如果当前没播字幕，自动挑一条能翻的外语字幕
+    // 开启时如果当前没播字幕，自动挑一条能翻的外语原字幕
     if (value && vttSubtitlesIndex.value <= 0 && subtitles.isNotEmpty) {
-      final i = subtitles.indexWhere((e) => !e.lan.contains('zh'));
+      final i = subtitles.indexWhere(
+        (e) => !e.lan.startsWith('ai') && !e.lan.contains('zh'),
+      );
       if (i != -1) {
         await setSubtitle(i + 1);
         return;
       }
     }
     await refreshSubtitleTranslation();
+  }
+
+  /// 播放页字幕三态选择：0 关闭；-1 原字幕；-2 翻译字幕（AI）
+  Future<void> selectSubtitleMode(int mode) async {
+    if (mode == 0) {
+      await setSubtitle(0);
+      return;
+    }
+    final translating = mode == -2;
+    if (translating && !SubtitleTranslator.configured) {
+      SmartDialog.showToast('请先在「播放设置 → 字幕翻译设置」填写密钥');
+      return;
+    }
+    if (vttSubtitlesIndex.value == -2) {
+      // 当前是手动加载的本地字幕，切换翻译状态后重新处理
+      if (subtitleTranslateOn != translating) {
+        await GStorage.localCache.put(_subTranslateKey, translating);
+      }
+      vttSubtitles.clear();
+      await _autoLoadLocalSubtitle();
+      return;
+    }
+    int idx;
+    if (translating) {
+      // 只翻非 AI 的外语原字幕；没有原字幕就不翻，不提示
+      idx = subtitles.indexWhere(
+        (e) => !e.lan.startsWith('ai') && !e.lan.contains('zh'),
+      );
+      if (idx == -1) return;
+    } else {
+      idx = subtitles.indexWhere((e) => !e.lan.startsWith('ai'));
+      if (idx == -1) idx = 0;
+    }
+    if (subtitleTranslateOn != translating) {
+      await GStorage.localCache.put(_subTranslateKey, translating);
+    }
+    // 清掉内存里的旧字幕（可能是另一种语言或未翻译版本）
+    vttSubtitles.clear();
+    await setSubtitle(idx + 1);
   }
   
   Future<SubtitleData?> loadFileSubtitle({
@@ -1379,7 +1420,9 @@ class VideoDetailController extends GetxController
     if (url == null || url.isEmpty) return null;
 
     final needTranslate =
-        !rawSub.lan.contains('zh') && subtitleTranslateOn;
+        !rawSub.lan.contains('zh') &&
+        !rawSub.lan.startsWith('ai') &&
+        subtitleTranslateOn;
     if (!needTranslate) return VideoHttp.getSubtitles(url);
 
     // 译过一次就直接用本地缓存，不再联网重译
@@ -1590,9 +1633,11 @@ class VideoDetailController extends GetxController
             ? 1
             : 0,
     };
-    // 开了字幕翻译但偏好是「不显示字幕」：自动挑一条能翻的外语字幕
+    // 开了字幕翻译但偏好是「不显示字幕」：自动挑一条能翻的外语原字幕
     if (idx == 0 && subtitleTranslateOn) {
-      final i = sub.indexWhere((e) => !e.lan.contains('zh'));
+      final i = sub.indexWhere(
+        (e) => !e.lan.startsWith('ai') && !e.lan.contains('zh'),
+      );
       if (i != -1) idx = i + 1;
     }
     await setSubtitle(idx);

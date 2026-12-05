@@ -145,13 +145,18 @@ abstract final class SubtitleTranslator {
     if (sources.isEmpty) return null;
 
     final keepOriginal = Pref.subtitleTranslateMode == 0;
-    List<Map<String, dynamic>> composePartial(Map<String, String> resolved) {
+    // 只把「开头到最后一个已译句子」这一段换成译文，保证进度与画面一致；
+    // 后面的句子即使并行先翻完了也不提前显示，避免开头留空、进度虚高。
+    List<Map<String, dynamic>> composePartial(
+      Map<String, String> resolved,
+      int boundary,
+    ) {
       final partial = <Map<String, dynamic>>[];
       for (var i = 0; i < body.length; i++) {
         final item = body[i];
         if (item is! Map) continue;
         final src = sources[i];
-        final dst = resolved[src]?.trim();
+        final dst = i < boundary ? resolved[src]?.trim() : null;
         partial.add({
           'from': item['from'],
           'to': item['to'],
@@ -168,15 +173,12 @@ abstract final class SubtitleTranslator {
       job,
       onBatchResolved: onPartial == null
           ? null
-          : (resolved) => onPartial(composePartial(resolved)),
+          : (resolved, boundary) =>
+                onPartial(composePartial(resolved, boundary)),
     );
     if (job?.cancelled ?? false) {
       return (items: <Map<String, dynamic>>[], missing: -1, cancelled: true);
     }
-    if (job != null) {
-      job.done.value = job.totalLines;
-    }
-
     final out = <Map<String, dynamic>>[];
     var missing = 0;
     for (var i = 0; i < body.length; i++) {
@@ -194,6 +196,10 @@ abstract final class SubtitleTranslator {
         'to': item['to'],
         'content': dst.isEmpty ? src : (keepOriginal ? '$src\n$dst' : dst),
       });
+    }
+    // 真正翻出来的句子数 = 总数 - 缺句；缺句时不能报 100%
+    if (job != null) {
+      job.done.value = job.totalLines - missing;
     }
     return (items: out, missing: missing, cancelled: false);
   }
@@ -229,19 +235,49 @@ abstract final class SubtitleTranslator {
     return (ok: false, text: '', viaFallback: true);
   }
 
+  /// 部分上屏的范围：从开头到最后一个已译句子（中间允许跳过最多一批没译出来的句子）
+  static int _partialBoundary(List<String> lines, Map<String, String> resolved) {
+    var boundary = 0;
+    var missRun = 0;
+    for (var i = 0; i < lines.length; i++) {
+      final s = lines[i];
+      if (s.isEmpty || resolved.containsKey(s)) {
+        boundary = i + 1;
+        missRun = 0;
+      } else {
+        missRun++;
+        if (missRun > _batchSize) break;
+      }
+    }
+    return boundary;
+  }
+
+  static int _doneWithin(
+    List<String> lines,
+    Map<String, String> resolved,
+    int boundary,
+  ) {
+    var n = 0;
+    final end = math.min(boundary, lines.length);
+    for (var i = 0; i < end; i++) {
+      final s = lines[i];
+      if (s.isEmpty || resolved.containsKey(s)) n++;
+    }
+    return n;
+  }
+
   /// 逐条翻译：先查本地逐句缓存，只把没译过的送去接口。
   /// 返回与 [lines] 等长的列表，`null` 表示这句这次没翻出来。
   static Future<List<String?>> _translateLines(
     List<String> lines,
     SubtitleTranslateJob? job, {
-    void Function(Map<String, String> resolved)? onBatchResolved,
+    void Function(Map<String, String> resolved, int boundary)? onBatchResolved,
   }) async {
     final out = List<String?>.filled(lines.length, null);
     final pendingTexts = <String>[];
     final counts = <String, int>{};
     final seen = <String>{};
     final resolved = <String, String>{};
-    var cachedLines = 0;
     for (var i = 0; i < lines.length; i++) {
       final src = lines[i];
       if (src.isEmpty) {
@@ -253,14 +289,20 @@ abstract final class SubtitleTranslator {
         out[i] = cached;
         // 已缓存的句子也算进 partial 快照，否则增量应用时会退回原文
         resolved[src] = cached;
-        cachedLines++;
         continue;
       }
       counts[src] = (counts[src] ?? 0) + 1;
       // 同一段字幕里重复出现的句子只请求一次
       if (seen.add(src)) pendingTexts.add(src);
     }
-    if (job != null) job.done.value = cachedLines;
+    // 进度一律按「从头开始的连续已译范围」记，跟画面里看到的译文完全对应
+    void report() {
+      final boundary = _partialBoundary(lines, resolved);
+      if (job != null) job.done.value = _doneWithin(lines, resolved, boundary);
+      onBatchResolved?.call(resolved, boundary);
+    }
+
+    report();
 
     if (pendingTexts.isNotEmpty && !(job?.cancelled ?? false)) {
       var next = 0;
@@ -276,7 +318,7 @@ abstract final class SubtitleTranslator {
             resolved,
             counts,
             job,
-            onBatchResolved: onBatchResolved,
+            onBatchResolved: (_, __) => report(),
           );
         }
       }
@@ -295,23 +337,18 @@ abstract final class SubtitleTranslator {
     Map<String, String> resolved,
     Map<String, int> counts,
     SubtitleTranslateJob? job, {
-    void Function(Map<String, String> resolved)? onBatchResolved,
+    void Function(Map<String, String> resolved, int boundary)? onBatchResolved,
   }) async {
     if (job?.cancelled ?? false) return;
     final res = await _request(batch, job);
     if ((job?.cancelled ?? false)) return;
     if (res != null && res.length == batch.length) {
-      var progress = 0;
       for (var i = 0; i < batch.length; i++) {
         final dst = res[i].trim();
         resolved[batch[i]] = dst;
-        progress += counts[batch[i]] ?? 1;
         await _writeLineCache(batch[i], dst);
       }
-      if (job != null) {
-        job.done.value = job.done.value + progress;
-      }
-      onBatchResolved?.call(resolved);
+      onBatchResolved?.call(resolved, 0);
       return;
     }
     if (batch.length == 1) return;

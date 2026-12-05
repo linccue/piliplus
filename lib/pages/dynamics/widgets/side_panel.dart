@@ -178,7 +178,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
                 Expanded(
                   child: InkWell(
                     onTap: onTitleTap,
-                    borderRadius: const BorderRadius.all(Radius.circular(6)),
+                    borderRadius: const BorderRadius.all(Radius.circular(8)),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 2),
                       child: Row(
@@ -348,13 +348,13 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
             ClipRRect(
               borderRadius: const BorderRadius.all(Radius.circular(6)),
               child: NetworkImgLayer(
-                width: 64,
-                height: 38,
+                width: 96,
+                height: 54,
                 src: cover,
                 quality: 30,
               ),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

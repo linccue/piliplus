@@ -628,7 +628,15 @@ class VideoDetailController extends GetxController
   @override
   late final RxString videoLabel = ''.obs;
   @override
-  int? get timeLength => data.timeLength;
+  int? get timeLength {
+    // 视频信息（playurl）可能还没返回，此时不能直接读 data，否则会抛 LateInitializationError，
+    // 导致比视频信息先返回的空降片段算不出进度条区间。
+    try {
+      return data.timeLength;
+    } catch (_) {
+      return null;
+    }
+  }
   @override
   BlockConfigMixin get blockConfig => plPlayerController;
   @override

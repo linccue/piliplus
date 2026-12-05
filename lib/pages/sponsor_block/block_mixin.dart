@@ -40,8 +40,12 @@ mixin BlockMixin on GetxController {
   BlockConfigMixin get blockConfig;
   StreamSubscription<Duration>? _blockListener;
   StreamSubscription<Duration>? get blockListener => _blockListener;
+  StreamSubscription<Duration>? _durationListener;
   late final List<SegmentModel> _segmentList = <SegmentModel>[];
   late final RxList<Segment> segmentProgressList = <Segment>[].obs;
+  /// 空降服务器返回的视频时长（毫秒），仅在无法从视频信息/播放器取到时长时兜底。
+  int? _serverVideoDuration;
+  int? _progressDuration;
 
   Timer? _skipTimer;
   late final listKey = GlobalKey<AnimatedListState>();
@@ -84,6 +88,11 @@ mixin BlockMixin on GetxController {
       await player?.stream.buffer.first;
       if (isClosed) return;
       _blockListener = player?.stream.position.listen(_onPosChanged);
+      // 片段可能比视频信息先返回，等播放器就绪后再构建一次进度条分段
+      _refreshSegmentProgress();
+      _durationListener ??= player?.stream.duration.listen((duration) {
+        if (duration > Duration.zero) _refreshSegmentProgress();
+      });
     }
   }
 
@@ -91,6 +100,9 @@ mixin BlockMixin on GetxController {
     final currentPos = position.inSeconds;
     if (currentPos != _lastBlockPos) {
       _lastBlockPos = currentPos;
+      if (segmentProgressList.isEmpty && _segmentList.isNotEmpty) {
+        _refreshSegmentProgress();
+      }
       final msPos = position.inMilliseconds;
       for (SegmentModel item in _segmentList) {
         // if (kDebugMode) {
@@ -134,7 +146,14 @@ mixin BlockMixin on GetxController {
 
     if (list.isNotEmpty) {
       try {
-        final duration = list.first.videoDuration ?? timeLength!;
+        // 视频时长可能缺失，也可能要等视频信息/播放器就绪后才有，不能在这里强取
+        for (final item in list) {
+          final duration = item.videoDuration;
+          if (duration != null && duration > 0) {
+            _serverVideoDuration = duration.round();
+            break;
+          }
+        }
         // segmentList
         _segmentList.addAll(
           list
@@ -149,7 +168,9 @@ mixin BlockMixin on GetxController {
                     item,
                     isBlock ? blockConfig : null,
                   );
-                  if (segmentModel.segment == const (0, 0)) {
+                  // 整条视频被标记：segment 为 (0,0)，或 actionType 明确为 full
+                  if (segmentModel.segment == const (0, 0) ||
+                      item.actionType == 'full') {
                     videoLabel?.value +=
                         '${videoLabel!.value.isNotEmpty ? '/' : ''}${segmentModel.segmentType.title}';
                   }
@@ -159,18 +180,7 @@ mixin BlockMixin on GetxController {
               ),
         );
 
-        // _segmentProgressList
-        segmentProgressList.addAll(
-          _segmentList.map((e) {
-            double start = (e.segment.$1 / duration).clamp(0.0, 1.0);
-            double end = (e.segment.$2 / duration).clamp(0.0, 1.0);
-            return Segment(
-              start: start,
-              end: end,
-              color: blockConfig._getColor(e.segmentType),
-            );
-          }),
-        );
+        _refreshSegmentProgress();
 
         if (_blockListener == null && (autoPlay || preInitPlayer)) {
           initSkip();
@@ -179,6 +189,51 @@ mixin BlockMixin on GetxController {
         if (kDebugMode) debugPrint('failed to parse sponsorblock: $e');
       }
     }
+  }
+
+  /// 构建进度条上的片段区间。
+  /// 时长优先用视频信息/播放器给出的真实时长，缺失时再用服务器返回的时长兜底；
+  /// 都拿不到就先不画，等播放器就绪后 [initSkip] / 位置回调会再补一次。
+  void _refreshSegmentProgress() {
+    if (isClosed) return;
+    if (_segmentList.isEmpty) {
+      if (segmentProgressList.isNotEmpty) segmentProgressList.clear();
+      return;
+    }
+    final duration = _resolveDuration();
+    if (duration == null || duration <= 0) return;
+    if (_progressDuration == duration &&
+        segmentProgressList.length == _segmentList.length) {
+      return;
+    }
+    _progressDuration = duration;
+    segmentProgressList.assignAll(
+      _segmentList.map((e) {
+        final start = (e.segment.$1 / duration).clamp(0.0, 1.0);
+        final end = (e.segment.$2 / duration).clamp(0.0, 1.0);
+        return Segment(
+          start: start,
+          end: end,
+          color: blockConfig._getColor(e.segmentType),
+        );
+      }).toList(growable: false),
+    );
+  }
+
+  int? _resolveDuration() {
+    final real = timeLength;
+    if (real != null && real > 0) {
+      return real;
+    }
+    final playerDuration = player?.state.duration.inMilliseconds ?? 0;
+    if (playerDuration > 0) {
+      return playerDuration;
+    }
+    final serverDuration = _serverVideoDuration;
+    if (serverDuration != null && serverDuration > 0) {
+      return serverDuration;
+    }
+    return null;
   }
 
   void onAddItem(Object item) {
@@ -445,7 +500,11 @@ mixin BlockMixin on GetxController {
 
   void resetBlock() {
     cancelBlockListener();
+    _durationListener?.cancel();
+    _durationListener = null;
     _lastBlockPos = null;
+    _progressDuration = null;
+    _serverVideoDuration = null;
     videoLabel?.value = '';
     _segmentList.clear();
     segmentProgressList.clear();

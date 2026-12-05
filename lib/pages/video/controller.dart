@@ -1573,8 +1573,11 @@ class VideoDetailController extends GetxController
           index: index,
         );
         if (!isClosed && result != null) {
-          subtitle = (isData: true, id: result);
-          vttSubtitles[index - 1] = subtitle;
+          // 后台翻译可能已经先写了一版（含已译句子）：那份比原文新，别覆盖
+          if (vttSubtitles[index - 1] == null) {
+            vttSubtitles[index - 1] = (isData: true, id: result);
+          }
+          subtitle = vttSubtitles[index - 1];
         } else {
           return;
         }
@@ -1657,9 +1660,12 @@ class VideoDetailController extends GetxController
     } catch (_) {
       return;
     }
-    if (isClosed || vttSubtitlesIndex.value != index) return;
+    if (isClosed) return;
     final data = (isData: true, id: vtt);
+    // 先存下来：刚进页面时字幕轨可能还没切到这一条，直接丢掉会让
+    // 已译好的段落一直显示原文（取消翻译反而才出来）。setSubtitle 会用最新一版
     vttSubtitles[index - 1] = data;
+    if (vttSubtitlesIndex.value != index) return;
     await _setSub(index, data);
   }
 
@@ -1682,23 +1688,31 @@ class VideoDetailController extends GetxController
     var resolvedMap = <String, String>{};
     var resolvedBoundary = 0;
     // 每译完一批就把当前结果刷到字幕轨：进度到 37% 时开头也真能看 37% 的译文
-    var lastApplyAt = 0;
+    // latest-wins：不丢快照，不并发写入，保证画面紧跟最新进度
     var applying = false;
+    List<Map<String, dynamic>>? latest;
+    void pump() {
+      if (applying) return;
+      final next = latest;
+      if (next == null) return;
+      latest = null;
+      applying = true;
+      unawaited(
+        _applyPartialSubtitle(index, next).whenComplete(() {
+          applying = false;
+          pump();
+        }),
+      );
+    }
+
     try {
       final res = await SubtitleTranslator.translate(
         body,
         job: job,
         onPartial: (partial) {
           if (isClosed) return;
-          final now = DateTime.now().millisecondsSinceEpoch;
-          if (applying || now - lastApplyAt < 900) return;
-          lastApplyAt = now;
-          applying = true;
-          unawaited(
-            _applyPartialSubtitle(index, partial).whenComplete(
-              () => applying = false,
-            ),
-          );
+          latest = partial;
+          pump();
         },
       );
       cancelled = res?.cancelled ?? false;
@@ -1724,8 +1738,8 @@ class VideoDetailController extends GetxController
       subtitleMissingCount.value = total - done;
       subtitleTranslateFailed.value = false;
       await SubtitleTranslator.saveRatio(url, done, total);
-      // 把字幕里的「加载中…」提示刷掉，只留已译部分
-      if (!isClosed && vttSubtitlesIndex.value == index) {
+      // 把字幕里的「加载中…」提示刷掉，只留已译部分（没切到这条也要存一份）
+      if (!isClosed) {
         await _applyPartialSubtitle(
           index,
           SubtitleTranslator.buildItems(
@@ -1746,7 +1760,7 @@ class VideoDetailController extends GetxController
       subtitleTranslateFailed.value = true;
       if (!quiet) SmartDialog.showToast('字幕翻译失败，已使用原文');
       // 失败时同样清掉「加载中…」，免得一直挂着提示
-      if (vttSubtitlesIndex.value == index) {
+      if (!isClosed) {
         await _applyPartialSubtitle(
           index,
           SubtitleTranslator.buildItems(
@@ -1775,10 +1789,10 @@ class VideoDetailController extends GetxController
     subtitleTranslatedLines.value = doneLines;
     await SubtitleTranslator.saveRatio(url, doneLines, total);
 
-    // 用户可能已经切到别的字幕条，只有还在这一条时才替换
-    if (vttSubtitlesIndex.value != index) return;
+    // 用户可能已经切到别的字幕条：先把译好的存下来，当前是这一条才推给播放器
     final data = (isData: true, id: vtt);
     vttSubtitles[index - 1] = data;
+    if (vttSubtitlesIndex.value != index) return;
     await _setSub(index, data);
     subtitleMissingCount.value = missing > 0 ? missing : 0;
     if (!quiet) {

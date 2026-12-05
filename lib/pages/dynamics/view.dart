@@ -340,7 +340,11 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                         ?leading,
                         if (tabTypes.length > 1)
                           Expanded(
-                            child: TabBar(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onDoubleTap: () =>
+                                  _dynamicsController.animateToTop(),
+                              child: TabBar(
                             dividerHeight: 0,
                             isScrollable: true,
                             tabAlignment: TabAlignment.center,
@@ -364,9 +368,17 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                               }
                             },
                           ),
+                            ),
                           )
                         else
-                          const Spacer(),
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onDoubleTap: () =>
+                                  _dynamicsController.animateToTop(),
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
                         actions,
                       ],
                     ),

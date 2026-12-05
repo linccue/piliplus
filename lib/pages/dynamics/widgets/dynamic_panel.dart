@@ -4,6 +4,7 @@ import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/action_panel.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/author_panel.dart';
+import 'package:PiliPlus/pages/dynamics/widgets/dyn_comment_bar.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/dyn_content.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/interaction.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -108,7 +109,7 @@ class DynamicPanel extends StatelessWidget {
                     theme: theme,
                     items: items,
                   ),
-              ActionPanel(item: item),
+              DynActionBar(item: item),
               if (item.modules.moduleFold case final moduleFold?) ...[
                 Divider(
                   height: 1,

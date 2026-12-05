@@ -146,13 +146,15 @@ class AuthorPanel extends StatelessWidget {
         : SizedBox(
             width: 32,
             height: 32,
-            child: IconButton(
-              tooltip: '更多',
-              style: const ButtonStyle(
-                padding: WidgetStatePropertyAll(EdgeInsets.zero),
+            child: Builder(
+              builder: (btnContext) => IconButton(
+                tooltip: '更多',
+                style: const ButtonStyle(
+                  padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                ),
+                onPressed: () => quickMenu(btnContext),
+                icon: const Icon(Icons.more_vert_outlined, size: 18),
               ),
-              onPressed: () => morePanel(context),
-              icon: const Icon(Icons.more_vert_outlined, size: 18),
             ),
           );
     final moduleTagText = !isDetail ? item.modules.moduleTag?.text : null;
@@ -241,6 +243,119 @@ class AuthorPanel extends StatelessWidget {
       );
     }
     return header;
+  }
+
+  /// 右上角三个点：就地弹出二级菜单，只保留「稍后再看 / 加入收藏」
+  Future<void> quickMenu(BuildContext context) async {
+    String? bvid;
+    int? aid;
+    try {
+      String? getBvid(String? type, DynamicMajorModel? major) => switch (type) {
+        'DYNAMIC_TYPE_AV' => major?.archive?.bvid,
+        'DYNAMIC_TYPE_UGC_SEASON' => major?.ugcSeason?.bvid,
+        _ => null,
+      };
+      int? getAid(String? type, DynamicMajorModel? major) => switch (type) {
+        'DYNAMIC_TYPE_AV' => major?.archive?.aid,
+        'DYNAMIC_TYPE_UGC_SEASON' => major?.ugcSeason?.aid,
+        _ => null,
+      };
+      bvid = getBvid(item.type, item.modules.moduleDynamic?.major);
+      aid = getAid(item.type, item.modules.moduleDynamic?.major);
+      if (bvid == null && item.orig != null) {
+        bvid = getBvid(
+          item.orig!.type,
+          item.orig!.modules.moduleDynamic?.major,
+        );
+        aid = getAid(
+          item.orig!.type,
+          item.orig!.modules.moduleDynamic?.major,
+        );
+      }
+    } catch (_) {}
+
+    final RenderBox? box = context.findRenderObject() as RenderBox?;
+    final RenderBox? overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (box == null || overlay == null) return;
+    final Offset topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final Offset bottomRight = box.localToGlobal(
+      box.size.bottomRight(Offset.zero),
+      ancestor: overlay,
+    );
+    final theme = Theme.of(context);
+    final String? value = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        topLeft.dx - 120,
+        bottomRight.dy + 4,
+        overlay.size.width - bottomRight.dx,
+        0,
+      ),
+      color: theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(10)),
+      ),
+      items: [
+        PopupMenuItem<String>(
+          value: 'later',
+          height: 40,
+          child: Row(
+            children: [
+              Icon(
+                Icons.watch_later_outlined,
+                size: 18,
+                color: theme.colorScheme.outline,
+              ),
+              const SizedBox(width: 10),
+              const Text('稍后再看', style: TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'fav',
+          height: 40,
+          child: Row(
+            children: [
+              Icon(
+                Icons.favorite_border,
+                size: 18,
+                color: theme.colorScheme.outline,
+              ),
+              const SizedBox(width: 10),
+              const Text('加入收藏', style: TextStyle(fontSize: 13)),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!context.mounted || value == null) return;
+    if (value == 'later') {
+      if (bvid == null) {
+        SmartDialog.showToast('该动态没有关联视频');
+        return;
+      }
+      UserHttp.toViewLater(bvid: bvid);
+      return;
+    }
+    if (value == 'fav') {
+      if (aid == null) {
+        SmartDialog.showToast('该动态没有关联视频');
+        return;
+      }
+      final favId = Pref.quickFavId;
+      if (favId == null || favId == 0) {
+        SmartDialog.showToast('请先在设置中配置「快速收藏」的默认文件夹');
+        return;
+      }
+      SmartDialog.showLoading(msg: '收藏中...');
+      final res = await FavHttp.favVideo(
+        resources: '$aid:2',
+        addIds: favId.toString(),
+      );
+      SmartDialog.dismiss();
+      SmartDialog.showToast(res.isSuccess ? '已加入默认收藏夹' : '收藏失败');
+    }
   }
 
   void morePanel(BuildContext context) {

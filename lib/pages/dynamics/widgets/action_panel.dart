@@ -10,8 +10,12 @@ class ActionPanel extends StatelessWidget {
   const ActionPanel({
     super.key,
     required this.item,
+    this.onComment,
   });
   final DynamicItemModel item;
+
+  /// 传入时评论按钮就地展开评论区，不再跳详情页
+  final VoidCallback? onComment;
 
   @override
   Widget build(BuildContext context) {
@@ -69,11 +73,13 @@ class ActionPanel extends StatelessWidget {
         ),
         Expanded(
           child: TextButton.icon(
-            onPressed: () => PageUtils.pushDynDetail(
-              item,
-              isPush: true,
-              viewComment: true,
-            ),
+            onPressed:
+                onComment ??
+                () => PageUtils.pushDynDetail(
+                  item,
+                  isPush: true,
+                  viewComment: true,
+                ),
             icon: Icon(
               FontAwesomeIcons.comment,
               size: 16,

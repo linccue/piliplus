@@ -160,7 +160,8 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                   const double colW = 720;
                   const double gap = 20;
                   const double sideW = 340;
-                  final double left = (avail - colW) / 2;
+                  // 左侧还有 64px 直播栏，减掉一半才是相对整个窗口居中
+                  final double left = (avail - colW) / 2 - 32;
                   final double sideLeft = left + colW + gap;
                   // 窗口够宽：正文列真正居中，侧栏按 20px 间距平在其右侧
                   if (sideLeft + sideW <= avail - 8) {

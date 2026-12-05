@@ -62,7 +62,9 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
         // 优先自己创建的收藏夹（默认收藏夹），避免拿到别人共享的夹子无权限
         FavFolderInfo? found;
         for (final f in list) {
-          if (f.mid == Accounts.main.mid) {
+          if (f.mid != Accounts.main.mid) continue;
+          if (found == null) found = f;
+          if (f.title.contains('默认')) {
             found = f;
             break;
           }

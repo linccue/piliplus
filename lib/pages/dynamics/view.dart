@@ -163,8 +163,8 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                   const double sideW = 340;
                   // 左侧（应用导航 + 直播栏）总宽 = 窗口宽 - 本区域宽
                   final double leftPad = windowW - avail;
-                  // 相对整个窗口正向居中
-                  final double left = (windowW - colW) / 2 - leftPad;
+                  // 相对整个窗口正向居中，再按需求整体左移 70
+                  final double left = (windowW - colW) / 2 - leftPad - 70;
                   final double sideLeft = left + colW + gap;
                   // 窗口够宽：正文列真正居中，侧栏按 20px 间距平在其右侧
                   if (left >= 0 && sideLeft + sideW <= avail - 8) {
@@ -338,8 +338,9 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                     child: Row(
                       children: [
                         ?leading,
-                        Expanded(
-                          child: TabBar(
+                        if (tabTypes.length > 1)
+                          Expanded(
+                            child: TabBar(
                             dividerHeight: 0,
                             isScrollable: true,
                             tabAlignment: TabAlignment.center,
@@ -363,7 +364,9 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                               }
                             },
                           ),
-                        ),
+                          )
+                        else
+                          const Spacer(),
                         actions,
                       ],
                     ),

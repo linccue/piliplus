@@ -1124,6 +1124,8 @@ class VideoDetailController extends GetxController
   final RxList<Subtitle> subtitles = RxList<Subtitle>();
   final Map<int, SubtitleData> vttSubtitles = {};
   late final vttSubtitlesIndex = (-1).obs;
+  /// 当前字幕里有多少句没翻出来（用于「继续翻译」入口）
+  final RxInt subtitleMissingCount = 0.obs;
 
   /// 本视频的字幕翻译开关：默认跟随全局设置（默认关闭），
   /// 在播放页手动打开后只记这个视频（bvid），重进同一视频保持开启，别的视频仍默认关闭。
@@ -1151,8 +1153,12 @@ class VideoDetailController extends GetxController
     await refreshSubtitleTranslation();
   }
 
-  /// 播放页字幕三态选择：0 关闭；-1 原字幕；-2 翻译字幕（AI）
+  /// 播放页字幕三态选择：0 关闭；-1 原字幕；-2 翻译字幕（AI）；-3 继续翻译
   Future<void> selectSubtitleMode(int mode) async {
+    if (mode == -3) {
+      await retrySubtitleTranslate();
+      return;
+    }
     if (mode == 0) {
       await setSubtitle(0);
       return;
@@ -1188,6 +1194,21 @@ class VideoDetailController extends GetxController
     // 清掉内存里的旧字幕（可能是另一种语言或未翻译版本）
     vttSubtitles.clear();
     await setSubtitle(idx + 1);
+  }
+
+  /// 继续翻译当前字幕里没翻出来的句子（已译句直接复用，只补缺失）
+  Future<void> retrySubtitleTranslate() async {
+    final index = vttSubtitlesIndex.value;
+    if (index == 0) return;
+    if (index == -2) {
+      vttSubtitles.clear();
+      await _autoLoadLocalSubtitle();
+      return;
+    }
+    if (index > 0) {
+      vttSubtitles.remove(index - 1);
+      await setSubtitle(index);
+    }
   }
   
   Future<SubtitleData?> loadFileSubtitle({
@@ -1297,6 +1318,7 @@ class VideoDetailController extends GetxController
     _toastPrimaryBlockedOnce();
     if (cancelled) {
       SmartDialog.showToast('已取消字幕翻译');
+      subtitleMissingCount.value = 0;
       return null;
     }
     if (out == null) {
@@ -1306,6 +1328,7 @@ class VideoDetailController extends GetxController
     if (!quiet) {
       SmartDialog.showToast(missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替');
     }
+    subtitleMissingCount.value = missing > 0 ? missing : 0;
     if (missing == 0) {
       try {
         final vtt = await compute<List, String>(SubtitleUtils.json2Vtt, out);
@@ -1377,6 +1400,7 @@ class VideoDetailController extends GetxController
     if (missing == 0) {
       await SubtitleTranslator.writeVttCache(cacheId, vtt);
     }
+    subtitleMissingCount.value = missing > 0 ? missing : 0;
     return vtt;
   }
 
@@ -1386,6 +1410,7 @@ class VideoDetailController extends GetxController
 
   // 设定字幕轨道
   Future<void> setSubtitle(int index) async {
+    subtitleMissingCount.value = 0;
     if (index <= 0) {
       await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
       vttSubtitlesIndex.value = index;
@@ -1461,6 +1486,7 @@ class VideoDetailController extends GetxController
     _toastPrimaryBlockedOnce();
     if (cancelled) {
       SmartDialog.showToast('已取消字幕翻译');
+      subtitleMissingCount.value = 0;
       return vtt;
     }
     if (!quiet) {
@@ -1470,6 +1496,7 @@ class VideoDetailController extends GetxController
             : (missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替'),
       );
     }
+    subtitleMissingCount.value = missing > 0 ? missing : 0;
     if (missing == 0 && vtt != null) {
       await SubtitleTranslator.writeVttCache(url, vtt);
     }

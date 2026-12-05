@@ -157,14 +157,17 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   final double avail = constraints.maxWidth;
+                  final double windowW = MediaQuery.sizeOf(context).width;
                   const double colW = 720;
                   const double gap = 20;
                   const double sideW = 340;
-                  // 左侧还有 64px 直播栏，减掉一半才是相对整个窗口居中
-                  final double left = (avail - colW) / 2 - 32;
+                  // 左侧（应用导航 + 直播栏）总宽 = 窗口宽 - 本区域宽
+                  final double leftPad = windowW - avail;
+                  // 相对整个窗口正向居中
+                  final double left = (windowW - colW) / 2 - leftPad;
                   final double sideLeft = left + colW + gap;
                   // 窗口够宽：正文列真正居中，侧栏按 20px 间距平在其右侧
-                  if (sideLeft + sideW <= avail - 8) {
+                  if (left >= 0 && sideLeft + sideW <= avail - 8) {
                     return Stack(
                       children: [
                         Positioned(

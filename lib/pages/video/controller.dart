@@ -1637,6 +1637,24 @@ class VideoDetailController extends GetxController
     }
   }
 
+  /// 把翻译到一半的结果先写进字幕轨（没译的句子仍是原文）
+  Future<void> _applyPartialSubtitle(
+    int index,
+    List<Map<String, dynamic>> items,
+  ) async {
+    if (isClosed || items.isEmpty) return;
+    String vtt;
+    try {
+      vtt = await compute<List, String>(SubtitleUtils.json2Vtt, items);
+    } catch (_) {
+      return;
+    }
+    if (isClosed || vttSubtitlesIndex.value != index) return;
+    final data = (isData: true, id: vtt);
+    vttSubtitles[index - 1] = data;
+    await _setSub(index, data);
+  }
+
   /// 后台翻译远程字幕，完成后只更新当前正在播的这条字幕
   Future<void> _translateRemoteSubtitleInBackground(
     int index,
@@ -1653,8 +1671,26 @@ class VideoDetailController extends GetxController
     List<Map<String, dynamic>>? items;
     var missing = -1;
     var cancelled = false;
+    // 每译完一批就把当前结果刷到字幕轨：进度到 37% 时开头也真能看 37% 的译文
+    var lastApplyAt = 0;
+    var applying = false;
     try {
-      final res = await SubtitleTranslator.translate(body, job: job);
+      final res = await SubtitleTranslator.translate(
+        body,
+        job: job,
+        onPartial: (partial) {
+          if (isClosed) return;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          if (applying || now - lastApplyAt < 900) return;
+          lastApplyAt = now;
+          applying = true;
+          unawaited(
+            _applyPartialSubtitle(index, partial).whenComplete(
+              () => applying = false,
+            ),
+          );
+        },
+      );
       cancelled = res?.cancelled ?? false;
       items = res?.items;
       missing = res?.missing ?? -1;

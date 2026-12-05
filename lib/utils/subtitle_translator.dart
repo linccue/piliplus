@@ -137,14 +137,39 @@ abstract final class SubtitleTranslator {
       bool cancelled,
     })?
   >
-  translate(List body, {SubtitleTranslateJob? job}) async {
+  translate(List body, {SubtitleTranslateJob? job, void Function(List<Map<String, dynamic>> partial)? onPartial}) async {
     final sources = <String>[];
     for (final item in body) {
       sources.add(item is Map ? '${item['content'] ?? ''}'.trim() : '');
     }
     if (sources.isEmpty) return null;
 
-    final results = await _translateLines(sources, job);
+    final keepOriginal = Pref.subtitleTranslateMode == 0;
+    List<Map<String, dynamic>> composePartial(Map<String, String> resolved) {
+      final partial = <Map<String, dynamic>>[];
+      for (var i = 0; i < body.length; i++) {
+        final item = body[i];
+        if (item is! Map) continue;
+        final src = sources[i];
+        final dst = resolved[src]?.trim();
+        partial.add({
+          'from': item['from'],
+          'to': item['to'],
+          'content': dst == null || dst.isEmpty
+              ? src
+              : (keepOriginal ? '$src\n$dst' : dst),
+        });
+      }
+      return partial;
+    }
+
+    final results = await _translateLines(
+      sources,
+      job,
+      onBatchResolved: onPartial == null
+          ? null
+          : (resolved) => onPartial(composePartial(resolved)),
+    );
     if (job?.cancelled ?? false) {
       return (items: <Map<String, dynamic>>[], missing: -1, cancelled: true);
     }
@@ -152,7 +177,6 @@ abstract final class SubtitleTranslator {
       job.done.value = job.totalLines;
     }
 
-    final keepOriginal = Pref.subtitleTranslateMode == 0;
     final out = <Map<String, dynamic>>[];
     var missing = 0;
     for (var i = 0; i < body.length; i++) {
@@ -209,12 +233,14 @@ abstract final class SubtitleTranslator {
   /// 返回与 [lines] 等长的列表，`null` 表示这句这次没翻出来。
   static Future<List<String?>> _translateLines(
     List<String> lines,
-    SubtitleTranslateJob? job,
-  ) async {
+    SubtitleTranslateJob? job, {
+    void Function(Map<String, String> resolved)? onBatchResolved,
+  }) async {
     final out = List<String?>.filled(lines.length, null);
     final pendingTexts = <String>[];
     final counts = <String, int>{};
     final seen = <String>{};
+    final resolved = <String, String>{};
     var cachedLines = 0;
     for (var i = 0; i < lines.length; i++) {
       final src = lines[i];
@@ -225,6 +251,8 @@ abstract final class SubtitleTranslator {
       final cached = _readLineCache(src);
       if (cached != null) {
         out[i] = cached;
+        // 已缓存的句子也算进 partial 快照，否则增量应用时会退回原文
+        resolved[src] = cached;
         cachedLines++;
         continue;
       }
@@ -234,7 +262,6 @@ abstract final class SubtitleTranslator {
     }
     if (job != null) job.done.value = cachedLines;
 
-    final resolved = <String, String>{};
     if (pendingTexts.isNotEmpty && !(job?.cancelled ?? false)) {
       var next = 0;
       Future<void> worker() async {
@@ -249,6 +276,7 @@ abstract final class SubtitleTranslator {
             resolved,
             counts,
             job,
+            onBatchResolved: onBatchResolved,
           );
         }
       }
@@ -266,8 +294,9 @@ abstract final class SubtitleTranslator {
     List<String> batch,
     Map<String, String> resolved,
     Map<String, int> counts,
-    SubtitleTranslateJob? job,
-  ) async {
+    SubtitleTranslateJob? job, {
+    void Function(Map<String, String> resolved)? onBatchResolved,
+  }) async {
     if (job?.cancelled ?? false) return;
     final res = await _request(batch, job);
     if ((job?.cancelled ?? false)) return;
@@ -282,12 +311,25 @@ abstract final class SubtitleTranslator {
       if (job != null) {
         job.done.value = job.done.value + progress;
       }
+      onBatchResolved?.call(resolved);
       return;
     }
     if (batch.length == 1) return;
     final mid = batch.length ~/ 2;
-    await _translateRange(batch.sublist(0, mid), resolved, counts, job);
-    await _translateRange(batch.sublist(mid), resolved, counts, job);
+    await _translateRange(
+      batch.sublist(0, mid),
+      resolved,
+      counts,
+      job,
+      onBatchResolved: onBatchResolved,
+    );
+    await _translateRange(
+      batch.sublist(mid),
+      resolved,
+      counts,
+      job,
+      onBatchResolved: onBatchResolved,
+    );
   }
 
   static Future<List<String>?> _request(

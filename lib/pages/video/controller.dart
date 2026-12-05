@@ -1679,6 +1679,8 @@ class VideoDetailController extends GetxController
     List<Map<String, dynamic>>? items;
     var missing = -1;
     var cancelled = false;
+    var resolvedMap = <String, String>{};
+    var resolvedBoundary = 0;
     // 每译完一批就把当前结果刷到字幕轨：进度到 37% 时开头也真能看 37% 的译文
     var lastApplyAt = 0;
     var applying = false;
@@ -1702,6 +1704,8 @@ class VideoDetailController extends GetxController
       cancelled = res?.cancelled ?? false;
       items = res?.items;
       missing = res?.missing ?? -1;
+      resolvedMap = res?.resolved ?? resolvedMap;
+      resolvedBoundary = res?.boundary ?? resolvedBoundary;
     } catch (_) {
       items = null;
     } finally {
@@ -1720,6 +1724,18 @@ class VideoDetailController extends GetxController
       subtitleMissingCount.value = total - done;
       subtitleTranslateFailed.value = false;
       await SubtitleTranslator.saveRatio(url, done, total);
+      // 把字幕里的「加载中…」提示刷掉，只留已译部分
+      if (!isClosed && vttSubtitlesIndex.value == index) {
+        await _applyPartialSubtitle(
+          index,
+          SubtitleTranslator.buildItems(
+            body,
+            resolvedMap,
+            resolvedBoundary,
+            keepOriginal: Pref.subtitleTranslateMode == 0,
+          ),
+        );
+      }
       if (!isClosed) {
         SmartDialog.showToast('已取消字幕翻译，可点继续翻译');
       }
@@ -1729,6 +1745,18 @@ class VideoDetailController extends GetxController
     if (items == null || items.isEmpty) {
       subtitleTranslateFailed.value = true;
       if (!quiet) SmartDialog.showToast('字幕翻译失败，已使用原文');
+      // 失败时同样清掉「加载中…」，免得一直挂着提示
+      if (vttSubtitlesIndex.value == index) {
+        await _applyPartialSubtitle(
+          index,
+          SubtitleTranslator.buildItems(
+            body,
+            resolvedMap,
+            resolvedBoundary,
+            keepOriginal: Pref.subtitleTranslateMode == 0,
+          ),
+        );
+      }
       return;
     }
 

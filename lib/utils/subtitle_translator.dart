@@ -135,6 +135,8 @@ abstract final class SubtitleTranslator {
       List<Map<String, dynamic>> items,
       int missing,
       bool cancelled,
+      Map<String, String> resolved,
+      int boundary,
     })?
   >
   translate(List body, {SubtitleTranslateJob? job, void Function(List<Map<String, dynamic>> partial)? onPartial}) async {
@@ -145,30 +147,23 @@ abstract final class SubtitleTranslator {
     if (sources.isEmpty) return null;
 
     final keepOriginal = Pref.subtitleTranslateMode == 0;
-    // 只把「开头到最后一个已译句子」这一段换成译文，保证进度与画面一致；
-    // 后面的句子即使并行先翻完了也不提前显示，避免开头留空、进度虚高。
     List<Map<String, dynamic>> composePartial(
       Map<String, String> resolved,
       int boundary,
     ) {
-      final partial = <Map<String, dynamic>>[];
-      for (var i = 0; i < body.length; i++) {
-        final item = body[i];
-        if (item is! Map) continue;
-        final src = sources[i];
-        final dst = i < boundary ? resolved[src]?.trim() : null;
-        partial.add({
-          'from': item['from'],
-          'to': item['to'],
-          'content': dst == null || dst.isEmpty
-              ? src
-              : (keepOriginal ? '$src\n$dst' : dst),
-        });
-      }
-      return partial;
+      final done = job?.done.value ?? 0;
+      final totalLines = job?.totalLines ?? 0;
+      final pct = totalLines <= 0 ? 0 : (done * 100 / totalLines).floor();
+      return buildItems(
+        body,
+        resolved,
+        boundary,
+        keepOriginal: keepOriginal,
+        loadingHint: pct <= 0 ? '中文字幕加载中…' : '中文字幕加载中… $pct%',
+      );
     }
 
-    final results = await _translateLines(
+    final res = await _translateLines(
       sources,
       job,
       onBatchResolved: onPartial == null
@@ -176,8 +171,15 @@ abstract final class SubtitleTranslator {
           : (resolved, boundary) =>
                 onPartial(composePartial(resolved, boundary)),
     );
+    final results = res.out;
     if (job?.cancelled ?? false) {
-      return (items: <Map<String, dynamic>>[], missing: -1, cancelled: true);
+      return (
+        items: <Map<String, dynamic>>[],
+        missing: -1,
+        cancelled: true,
+        resolved: res.resolved,
+        boundary: res.boundary,
+      );
     }
     final out = <Map<String, dynamic>>[];
     var missing = 0;
@@ -188,7 +190,14 @@ abstract final class SubtitleTranslator {
       final dst = results[i]?.trim();
       if (dst == null) {
         missing++;
-        out.add({'from': item['from'], 'to': item['to'], 'content': src});
+        // 没译出来的句子在字幕位置直接标出来，避免用户以为翻译卡住了
+        out.add({
+          'from': item['from'],
+          'to': item['to'],
+          'content': src.isEmpty
+              ? '中文字幕翻译失败，可在字幕设置里重试'
+              : '$src\n中文字幕翻译失败，可在字幕设置里重试',
+        });
         continue;
       }
       out.add({
@@ -201,7 +210,42 @@ abstract final class SubtitleTranslator {
     if (job != null) {
       job.done.value = job.totalLines - missing;
     }
-    return (items: out, missing: missing, cancelled: false);
+    return (
+      items: out,
+      missing: missing,
+      cancelled: false,
+      resolved: res.resolved,
+      boundary: res.boundary,
+    );
+  }
+
+  /// 按「开头到 [boundary]」的已译范围组装字幕条目。
+  /// [loadingHint] 不为空时，未译句子在原文下面附一行该提示（译到后自动消失）。
+  static List<Map<String, dynamic>> buildItems(
+    List body,
+    Map<String, String> resolved,
+    int boundary, {
+    bool keepOriginal = false,
+    String? loadingHint,
+  }) {
+    final items = <Map<String, dynamic>>[];
+    for (var i = 0; i < body.length; i++) {
+      final item = body[i];
+      if (item is! Map) continue;
+      final src = '${item['content'] ?? ''}'.trim();
+      final dst = i < boundary ? resolved[src]?.trim() : null;
+      final ready = dst != null && dst.isNotEmpty;
+      items.add({
+        'from': item['from'],
+        'to': item['to'],
+        'content': ready
+            ? (keepOriginal ? '$src\n$dst' : dst)
+            : (loadingHint == null
+                ? src
+                : (src.isEmpty ? loadingHint : '$src\n$loadingHint')),
+      });
+    }
+    return items;
   }
 
   /// 测试接口：先试主通道，失败再试备用通道
@@ -267,8 +311,15 @@ abstract final class SubtitleTranslator {
   }
 
   /// 逐条翻译：先查本地逐句缓存，只把没译过的送去接口。
-  /// 返回与 [lines] 等长的列表，`null` 表示这句这次没翻出来。
-  static Future<List<String?>> _translateLines(
+  /// `out` 与 [lines] 等长，`null` 表示这句这次没翻出来。
+  static Future<
+    ({
+      List<String?> out,
+      Map<String, String> resolved,
+      int boundary,
+    })
+  >
+  _translateLines(
     List<String> lines,
     SubtitleTranslateJob? job, {
     void Function(Map<String, String> resolved, int boundary)? onBatchResolved,
@@ -328,7 +379,11 @@ abstract final class SubtitleTranslator {
     for (var i = 0; i < lines.length; i++) {
       out[i] ??= resolved[lines[i]];
     }
-    return out;
+    return (
+      out: out,
+      resolved: resolved,
+      boundary: _partialBoundary(lines, resolved),
+    );
   }
 
   /// 翻译一批文本：整批失败就二分重试，仍失败的句子留空（下次只补这些）

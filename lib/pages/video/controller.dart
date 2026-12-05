@@ -1131,19 +1131,15 @@ class VideoDetailController extends GetxController
   /// 自动加载字幕时静默翻译，不弹进度框（避免一进视频就被弹层挡住）
   bool _silentTranslate = false;
 
-  /// 本视频的字幕翻译开关：默认跟随全局设置（默认关闭），
-  /// 在播放页手动打开后只记这个视频（bvid），重进同一视频保持开启，别的视频仍默认关闭。
-  String get _subTranslateKey =>
-      'sub_trans_${bvid.isNotEmpty ? bvid : cid.value}';
+  /// 本视频本次播放的翻译开关：进视频恒为关，手动打开只在当前页面有效
+  bool _subTranslateSessionOn = false;
 
-  /// 进视频默认不翻译，只有在本视频手动打开过开关才翻译
   bool get subtitleTranslateOn =>
-      SubtitleTranslator.configured &&
-      ((GStorage.localCache.get(_subTranslateKey) as bool?) ?? false);
+      SubtitleTranslator.configured && _subTranslateSessionOn;
 
   /// 切换本视频的字幕翻译开关，并立即重新加载当前字幕
   Future<void> setSubtitleTranslateEnabled(bool value) async {
-    await GStorage.localCache.put(_subTranslateKey, value);
+    _subTranslateSessionOn = value;
     if (!value) subtitleMissingCount.value = 0;
     // 开启时如果当前没播字幕或播的是中文/中文轨，自动挑一条能翻的外语原字幕
     if (value && subtitles.isNotEmpty) {
@@ -1181,7 +1177,7 @@ class VideoDetailController extends GetxController
     if (vttSubtitlesIndex.value == -2) {
       // 当前是手动加载的本地字幕，切换翻译状态后重新处理
       if (subtitleTranslateOn != translating) {
-        await GStorage.localCache.put(_subTranslateKey, translating);
+        _subTranslateSessionOn = translating;
       }
       vttSubtitles.clear();
       await _autoLoadLocalSubtitle();
@@ -1199,7 +1195,7 @@ class VideoDetailController extends GetxController
       if (idx == -1) idx = 0;
     }
     if (subtitleTranslateOn != translating) {
-      await GStorage.localCache.put(_subTranslateKey, translating);
+      _subTranslateSessionOn = translating;
     }
     // 清掉内存里的旧字幕（可能是另一种语言或未翻译版本）
     vttSubtitles.clear();

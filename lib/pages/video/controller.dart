@@ -1156,7 +1156,8 @@ class VideoDetailController extends GetxController
     final job = _activeTranslateJob;
     if (job == null) return;
     subtitleTotalLines.value = job.totalLines;
-    subtitleTranslatedLines.value = job.done.value.clamp(0, job.totalLines);
+    subtitleTranslatedLines.value =
+        job.done.value.clamp(0, job.totalLines).toInt();
   }
 
   /// 已译百分比 0~100（与弹窗同一口径：向下取整）
@@ -1164,7 +1165,7 @@ class VideoDetailController extends GetxController
     final total = subtitleTotalLines.value;
     if (total <= 0) return 0;
     final v = (subtitleTranslatedLines.value / total * 100).floor();
-    return v.clamp(0, 100);
+    return v.clamp(0, 100).toInt();
   }
 
   /// 还没译的百分比 0~100
@@ -1409,8 +1410,15 @@ class VideoDetailController extends GetxController
     }
     _toastPrimaryBlockedOnce();
     if (cancelled) {
-      SmartDialog.showToast('已取消字幕翻译');
-      subtitleMissingCount.value = 0;
+      // 取消只停任务，不当作完成：已译句数保留，剩下的算缺句
+      final total = body.length;
+      final done = job.done.value.clamp(0, total).toInt();
+      subtitleTotalLines.value = total;
+      subtitleTranslatedLines.value = done;
+      subtitleMissingCount.value = total - done;
+      subtitleTranslateFailed.value = false;
+      await SubtitleTranslator.saveRatio(cacheId, done, total);
+      SmartDialog.showToast('已取消字幕翻译，可点继续翻译');
       return null;
     }
     if (out == null) {
@@ -1488,7 +1496,14 @@ class VideoDetailController extends GetxController
     }
     _toastPrimaryBlockedOnce();
     if (cancelled) {
-      SmartDialog.showToast('已取消字幕翻译');
+      final total = items.length;
+      final done = job.done.value.clamp(0, total).toInt();
+      subtitleTotalLines.value = total;
+      subtitleTranslatedLines.value = done;
+      subtitleMissingCount.value = total - done;
+      subtitleTranslateFailed.value = false;
+      await SubtitleTranslator.saveRatio(cacheId, done, total);
+      SmartDialog.showToast('已取消字幕翻译，可点继续翻译');
       return null;
     }
     if (translated == null) {
@@ -1651,12 +1666,22 @@ class VideoDetailController extends GetxController
       if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
-    if (isClosed) return;
 
     if (cancelled) {
-      SmartDialog.showToast('已取消字幕翻译');
+      // 取消只停任务：保留已译比例，剩余计为缺句，重进/继续翻译可接着补
+      final total = body.length;
+      final done = job.done.value.clamp(0, total).toInt();
+      subtitleTotalLines.value = total;
+      subtitleTranslatedLines.value = done;
+      subtitleMissingCount.value = total - done;
+      subtitleTranslateFailed.value = false;
+      await SubtitleTranslator.saveRatio(url, done, total);
+      if (!isClosed) {
+        SmartDialog.showToast('已取消字幕翻译，可点继续翻译');
+      }
       return;
     }
+    if (isClosed) return;
     if (items == null || items.isEmpty) {
       subtitleTranslateFailed.value = true;
       if (!quiet) SmartDialog.showToast('字幕翻译失败，已使用原文');

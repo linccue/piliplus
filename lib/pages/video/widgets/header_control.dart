@@ -1350,13 +1350,10 @@ class HeaderControlState extends State<HeaderControl>
                       ),
                     ),
                     Obx(() {
-                      final missing =
-                          videoDetailCtr.subtitleMissingCount.value;
                       final translating =
                           videoDetailCtr.subtitleTranslating.value;
                       final failed =
                           videoDetailCtr.subtitleTranslateFailed.value;
-                      final on = videoDetailCtr.subtitleTranslateOn;
                       final total = videoDetailCtr.subtitleTotalLines.value;
                       final donePct =
                           videoDetailCtr.subtitleTranslatedPercent;
@@ -1366,14 +1363,12 @@ class HeaderControlState extends State<HeaderControl>
                           ? '翻译中 $donePct%'
                           : failed
                           ? '翻译失败，可重试'
-                          : missing > 0
-                          ? '还有 $leftPct% 没翻译'
-                          : (total > 0 && donePct >= 100)
-                          ? '翻译完成'
-                          : on
-                          ? '翻译完成'
+                          : total > 0
+                          ? (donePct >= 100 ? '翻译完成' : '还有 $leftPct% 没翻译')
                           : '未翻译';
-                      final canRetry = !translating && (failed || missing > 0);
+                      final canRetry =
+                          !translating &&
+                          (failed || (total > 0 && donePct < 100));
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Row(

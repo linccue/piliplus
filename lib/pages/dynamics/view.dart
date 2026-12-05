@@ -60,7 +60,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
 
   Widget upPanelPart(ColorScheme colorScheme, {bool onlyLive = false}) {
     final isTop = upPanelPosition == .top;
-    final needBg = onlyLive || upPanelPosition.index > 2;
+    final needBg = !onlyLive && upPanelPosition.index > 2;
     return Material(
       type: needBg ? .canvas : .transparency,
       color: needBg ? colorScheme.surface : null,
@@ -148,32 +148,42 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         viewportWidth >= 1080;
 
     if (useDesktopLayout) {
-      child = Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          upPanelPart(colorScheme, onlyLive: true),
-          Expanded(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1092),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: child),
-                    const SizedBox(width: 12),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 12, 16, 0),
-                      child: SizedBox(
-                        width: 340,
-                        child: const DynamicsSidePanel(),
+      child = ColoredBox(
+        color: Theme.of(context).brightness == Brightness.dark
+            ? const Color(0xFF1B1316)
+            : const Color(0xFFFDF2F6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            upPanelPart(colorScheme, onlyLive: true),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1104),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 12),
+                          child: child,
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 20),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(0, 12, 20, 0),
+                        child: SizedBox(
+                          width: 340,
+                          child: const DynamicsSidePanel(),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
       actions = _createAvatarBtn();
     } else {

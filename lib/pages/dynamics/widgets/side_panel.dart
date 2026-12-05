@@ -7,6 +7,7 @@ import 'package:PiliPlus/models_new/later/list.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/duration_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:PiliPlus/utils/utils.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -121,7 +122,9 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
 
   void _openFav() {
     if (_favId != 0) {
-      Get.toNamed('/favDetail?mediaId=$_favId');
+      Get.toNamed(
+        '/favDetail?mediaId=$_favId&heroTag=${Utils.makeHeroTag(_favId)}',
+      );
     } else {
       Get.toNamed('/fav');
     }

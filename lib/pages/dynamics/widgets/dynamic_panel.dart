@@ -7,6 +7,7 @@ import 'package:PiliPlus/pages/dynamics/widgets/author_panel.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/dyn_content.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/interaction.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
+import 'package:PiliPlus/utils/global_data.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
@@ -123,6 +124,32 @@ class DynamicPanel extends StatelessWidget {
     );
     if (isSave || (isDetail && !isDetailPortraitW)) {
       return child;
+    }
+    // 桌面单列：卡片化（白底圆角 + 细边框 + 轻阴影），配合粉色页面底色
+    final bool desktopCard = !isDetail &&
+        !isSave &&
+        PlatformUtils.isDesktop &&
+        !GlobalData().dynamicsWaterfallFlow;
+    if (desktopCard) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: const BorderRadius.all(Radius.circular(14)),
+          border: Border.all(
+            color: theme.colorScheme.primary.withValues(alpha: 0.10),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFF000000).withValues(alpha: 0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: child,
+      );
     }
     return DecoratedBox(
       decoration: BoxDecoration(

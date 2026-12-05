@@ -153,29 +153,61 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
           children: [
             upPanelPart(colorScheme, onlyLive: true),
             Expanded(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1104),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 12),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final double avail = constraints.maxWidth;
+                  const double colW = 720;
+                  const double gap = 20;
+                  const double sideW = 340;
+                  final double left = (avail - colW) / 2;
+                  final double sideLeft = left + colW + gap;
+                  // 窗口够宽：正文列真正居中，侧栏按 20px 间距平在其右侧
+                  if (sideLeft + sideW <= avail - 8) {
+                    return Stack(
+                      children: [
+                        Positioned(
+                          left: left,
+                          top: 12,
+                          width: colW,
+                          bottom: 12,
                           child: child,
                         ),
-                      ),
-                      const SizedBox(width: 20),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(0, 12, 20, 0),
-                        child: SizedBox(
-                          width: 340,
+                        Positioned(
+                          left: sideLeft,
+                          top: 12,
+                          width: sideW,
+                          bottom: 0,
                           child: const DynamicsSidePanel(),
                         ),
+                      ],
+                    );
+                  }
+                  // 窄屏：退回「正文+侧栏」整体居中
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1104),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: child,
+                            ),
+                          ),
+                          const SizedBox(width: 20),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(0, 12, 20, 0),
+                            child: SizedBox(
+                              width: sideW,
+                              child: const DynamicsSidePanel(),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                  );
+                },
               ),
             ),
           ],

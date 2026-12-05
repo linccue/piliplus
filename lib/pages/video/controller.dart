@@ -1135,11 +1135,35 @@ class VideoDetailController extends GetxController
   final RxInt subtitleTranslatedLines = 0.obs;
   final RxInt subtitleTotalLines = 0.obs;
 
-  /// 已译百分比 0~100
+  /// 正在跑的字幕翻译任务：弹窗与设置行都读它的进度，保证百分比一致
+  SubtitleTranslateJob? _activeTranslateJob;
+
+  void _bindTranslateJob(SubtitleTranslateJob job) {
+    _activeTranslateJob = job;
+    job.done.removeListener(_onActiveTranslateTick);
+    job.done.addListener(_onActiveTranslateTick);
+    _onActiveTranslateTick();
+  }
+
+  void _unbindTranslateJob(SubtitleTranslateJob job) {
+    job.done.removeListener(_onActiveTranslateTick);
+    if (identical(_activeTranslateJob, job)) {
+      _activeTranslateJob = null;
+    }
+  }
+
+  void _onActiveTranslateTick() {
+    final job = _activeTranslateJob;
+    if (job == null) return;
+    subtitleTotalLines.value = job.totalLines;
+    subtitleTranslatedLines.value = job.done.value.clamp(0, job.totalLines);
+  }
+
+  /// 已译百分比 0~100（与弹窗同一口径：向下取整）
   int get subtitleTranslatedPercent {
     final total = subtitleTotalLines.value;
-    if (total <= 0) return subtitleTranslating.value ? 0 : 0;
-    final v = (subtitleTranslatedLines.value / total * 100).round();
+    if (total <= 0) return 0;
+    final v = (subtitleTranslatedLines.value / total * 100).floor();
     return v.clamp(0, 100);
   }
 
@@ -1364,6 +1388,9 @@ class VideoDetailController extends GetxController
     final quiet = SubtitleTranslator.isFullyCached(body);
     final showProgress = !quiet && !_silentTranslate;
     final job = SubtitleTranslateJob(body.length);
+    _bindTranslateJob(job);
+    subtitleTranslating.value = true;
+    subtitleTranslateFailed.value = false;
     if (showProgress) showSubtitleTranslateDialog(job);
     List<Map<String, dynamic>>? out;
     var missing = -1;
@@ -1376,6 +1403,8 @@ class VideoDetailController extends GetxController
     } catch (_) {
       out = null;
     } finally {
+      subtitleTranslating.value = false;
+      _unbindTranslateJob(job);
       if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
@@ -1438,6 +1467,9 @@ class VideoDetailController extends GetxController
     final quiet = SubtitleTranslator.isFullyCached(items);
     final showProgress = !quiet && !_silentTranslate;
     final job = SubtitleTranslateJob(items.length);
+    _bindTranslateJob(job);
+    subtitleTranslating.value = true;
+    subtitleTranslateFailed.value = false;
     if (showProgress) showSubtitleTranslateDialog(job);
     List<Map<String, dynamic>>? translated;
     var missing = -1;
@@ -1450,6 +1482,8 @@ class VideoDetailController extends GetxController
     } catch (_) {
       translated = null;
     } finally {
+      subtitleTranslating.value = false;
+      _unbindTranslateJob(job);
       if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
@@ -1598,6 +1632,7 @@ class VideoDetailController extends GetxController
     final showProgress = !quiet && !_silentTranslate;
     final job = SubtitleTranslateJob(body.length);
     if (showProgress) showSubtitleTranslateDialog(job);
+    _bindTranslateJob(job);
     subtitleTranslating.value = true;
     subtitleTranslateFailed.value = false;
     List<Map<String, dynamic>>? items;
@@ -1612,6 +1647,7 @@ class VideoDetailController extends GetxController
       items = null;
     } finally {
       subtitleTranslating.value = false;
+      _unbindTranslateJob(job);
       if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
@@ -1862,6 +1898,9 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    // 离开该视频就不再继续翻译，重进不会自动接着翻（已译句子都在逐句缓存里）
+    _activeTranslateJob?.cancel();
+    _activeTranslateJob = null;
     dismissSubtitleTranslateDialog();
     cid.close();
     if (isFileSource) {

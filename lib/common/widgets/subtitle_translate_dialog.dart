@@ -131,23 +131,41 @@ abstract final class SubtitleTranslateOverlay {
                               ],
                             ],
                           ),
-                          if (translating) ...[
-                            const SizedBox(width: 14),
+                          if (translating || (message?.isNotEmpty ?? false)) ...[
+                            const SizedBox(width: 10),
+                            if (translating)
+                              TextButton(
+                                onPressed: () {
+                                  _job?.cancel();
+                                  hideProgress(_job);
+                                },
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 32),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                  ),
+                                ),
+                                child: const Text(
+                                  '取消翻译',
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
                             TextButton(
-                              onPressed: () {
-                                _job?.cancel();
-                                hideProgress(_job);
-                              },
+                              // 只收起卡片，翻译任务继续在后台跑
+                              onPressed: () => hideProgress(_job),
                               style: TextButton.styleFrom(
                                 minimumSize: const Size(0, 32),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
                                 ),
                               ),
-                              child: const Text(
-                                '取消',
-                                style: TextStyle(
-                                  color: Colors.white70,
+                              child: Text(
+                                translating ? '关闭' : '知道了',
+                                style: const TextStyle(
+                                  color: Colors.white,
                                   fontSize: 12,
                                 ),
                               ),

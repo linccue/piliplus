@@ -587,6 +587,24 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
         },
       ),
 
+      /// 视频选集（分P列表，与合集列表分开）
+      BottomControlType.episodePart => ComBtn(
+        width: widgetWidth,
+        height: 30,
+        tooltip: '视频选集',
+        icon: const Icon(
+          Icons.format_list_numbered,
+          size: 22,
+          color: Colors.white,
+        ),
+        onTap: () {
+          if (videoDetailController.isFileSource) {
+            return;
+          }
+          widget.showEpisodes?.call(type: .part);
+        },
+      ),
+
       /// 画面比例
       BottomControlType.fit => Obx(
         () {
@@ -908,6 +926,8 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       if (plPlayerController.isAnim) .superResolution,
       if (plPlayerController.showViewPoints) .viewPoints,
       if (isNotFileSource && anySeason) .episode,
+      // 既是合集又有多P时，合集列表中拿不到分P，单独给一个入口
+      if (isNotFileSource && isSeason && isPart) .episodePart,
       if (flag) .fit,
       if (isNotFileSource) .aiTranslate,
       .subtitle,

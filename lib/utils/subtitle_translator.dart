@@ -20,6 +20,10 @@ class SubtitleTranslateJob {
   /// 已处理句数
   final ValueNotifier<int> done = ValueNotifier<int>(0);
 
+  /// 翻译进度弹层的状态（防止 show/dismiss 抢跑留下遮罩）
+  bool dialogPending = false;
+  bool dialogShown = false;
+
   final CancelToken cancelToken = CancelToken();
 
   bool _cancelled = false;

@@ -740,19 +740,6 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                         ),
                       ),
                     ),
-                  if (translateOn &&
-                      videoDetailController.subtitleMissingCount.value > 0)
-                    PopupMenuItem<int>(
-                      value: -3,
-                      height: 35,
-                      child: Text(
-                        '继续翻译（剩 ${videoDetailController.subtitleMissingCount.value} 句）',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
                 ];
               },
               child: SizedBox(

@@ -6,15 +6,26 @@ const String _dialogTag = 'subtitle_translate_dialog';
 
 /// 弹出带百分比的字幕翻译进度框，[SubtitleTranslateJob.cancel] 可中断
 void showSubtitleTranslateDialog(SubtitleTranslateJob job) {
-  SmartDialog.show(
-    tag: _dialogTag,
-    animationType: SmartAnimationType.centerFade_otherSlide,
-    builder: (context) => SubtitleTranslateDialogView(job: job),
-  );
+  job.dialogPending = true;
+  // 稍等再弹：自动翻译时若整段瞬间结束（全部失败/全部缓存），
+  // show 后立刻 dismiss 会把 SmartDialog 的遮罩留在屏幕上。
+  Future<void>.delayed(const Duration(milliseconds: 350), () {
+    if (!job.dialogPending) return;
+    job.dialogShown = true;
+    SmartDialog.show(
+      tag: _dialogTag,
+      animationType: SmartAnimationType.centerFade_otherSlide,
+      builder: (context) => SubtitleTranslateDialogView(job: job),
+    );
+  });
 }
 
-void dismissSubtitleTranslateDialog() {
-  SmartDialog.dismiss(tag: _dialogTag);
+void dismissSubtitleTranslateDialog([SubtitleTranslateJob? job]) {
+  job?.dialogPending = false;
+  if (job == null || job.dialogShown) {
+    SmartDialog.dismiss(tag: _dialogTag);
+  }
+  job?.dialogShown = false;
 }
 
 class SubtitleTranslateDialogView extends StatelessWidget {

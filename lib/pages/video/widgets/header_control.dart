@@ -1349,6 +1349,31 @@ class HeaderControlState extends State<HeaderControl>
                         ],
                       ),
                     ),
+                    Obx(() {
+                      final missing =
+                          videoDetailCtr.subtitleMissingCount.value;
+                      if (!videoDetailCtr.subtitleTranslateOn || missing <= 0) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '还有 $missing 句没翻译',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed:
+                                  videoDetailCtr.retrySubtitleTranslate,
+                              child: const Text('继续翻译'),
+                            ),
+                          ],
+                        ),
+                      );
+                    }),
                     const SizedBox(height: 10),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,

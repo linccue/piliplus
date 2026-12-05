@@ -447,7 +447,8 @@ class VideoDetailController extends GetxController
       shutdownTimerService.startTimer(60); 
     }
     // ===== 尝试自动加载上次记忆的本地字幕 =====
-    _autoLoadLocalSubtitle();
+    _silentTranslate = true;
+    _autoLoadLocalSubtitle().whenComplete(() => _silentTranslate = false);
   }
 
   // ===== 新增：获取实际生效的播放模式 =====
@@ -1127,6 +1128,9 @@ class VideoDetailController extends GetxController
   /// 当前字幕里有多少句没翻出来（用于「继续翻译」入口）
   final RxInt subtitleMissingCount = 0.obs;
 
+  /// 自动加载字幕时静默翻译，不弹进度框（避免一进视频就被弹层挡住）
+  bool _silentTranslate = false;
+
   /// 本视频的字幕翻译开关：默认跟随全局设置（默认关闭），
   /// 在播放页手动打开后只记这个视频（bvid），重进同一视频保持开启，别的视频仍默认关闭。
   String get _subTranslateKey =>
@@ -1153,12 +1157,8 @@ class VideoDetailController extends GetxController
     await refreshSubtitleTranslation();
   }
 
-  /// 播放页字幕三态选择：0 关闭；-1 原字幕；-2 翻译字幕（AI）；-3 继续翻译
+  /// 播放页字幕三态选择：0 关闭；-1 原字幕；-2 翻译字幕（AI）
   Future<void> selectSubtitleMode(int mode) async {
-    if (mode == -3) {
-      await retrySubtitleTranslate();
-      return;
-    }
     if (mode == 0) {
       await setSubtitle(0);
       return;
@@ -1198,6 +1198,7 @@ class VideoDetailController extends GetxController
 
   /// 继续翻译当前字幕里没翻出来的句子（已译句直接复用，只补缺失）
   Future<void> retrySubtitleTranslate() async {
+    dismissSubtitleTranslateDialog();
     final index = vttSubtitlesIndex.value;
     if (index == 0) return;
     if (index == -2) {
@@ -1300,8 +1301,9 @@ class VideoDetailController extends GetxController
     if (!SubtitleTranslator.needTranslate(sources)) return null;
 
     final quiet = SubtitleTranslator.isFullyCached(body);
+    final showProgress = !quiet && !_silentTranslate;
     final job = SubtitleTranslateJob(body.length);
-    if (!quiet) showSubtitleTranslateDialog(job);
+    if (showProgress) showSubtitleTranslateDialog(job);
     List<Map<String, dynamic>>? out;
     var missing = -1;
     var cancelled = false;
@@ -1313,7 +1315,7 @@ class VideoDetailController extends GetxController
     } catch (_) {
       out = null;
     } finally {
-      if (!quiet) dismissSubtitleTranslateDialog();
+      if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
     if (cancelled) {
@@ -1364,8 +1366,9 @@ class VideoDetailController extends GetxController
     }
 
     final quiet = SubtitleTranslator.isFullyCached(items);
+    final showProgress = !quiet && !_silentTranslate;
     final job = SubtitleTranslateJob(items.length);
-    if (!quiet) showSubtitleTranslateDialog(job);
+    if (showProgress) showSubtitleTranslateDialog(job);
     List<Map<String, dynamic>>? translated;
     var missing = -1;
     var cancelled = false;
@@ -1377,7 +1380,7 @@ class VideoDetailController extends GetxController
     } catch (_) {
       translated = null;
     } finally {
-      if (!quiet) dismissSubtitleTranslateDialog();
+      if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
     if (cancelled) {
@@ -1461,8 +1464,9 @@ class VideoDetailController extends GetxController
 
     // 分批译文都在本地时不再弹「正在翻译字幕」，直接拼装出译文
     final quiet = SubtitleTranslator.isFullyCached(body);
+    final showProgress = !quiet && !_silentTranslate;
     final job = SubtitleTranslateJob(body.length);
-    if (!quiet) showSubtitleTranslateDialog(job);
+    if (showProgress) showSubtitleTranslateDialog(job);
     String? vtt;
     var missing = -1;
     var cancelled = false;
@@ -1481,7 +1485,7 @@ class VideoDetailController extends GetxController
         vtt = await compute<List, String>(SubtitleUtils.json2Vtt, body);
       } catch (_) {}
     } finally {
-      if (!quiet) dismissSubtitleTranslateDialog();
+      if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
     if (cancelled) {
@@ -1667,7 +1671,12 @@ class VideoDetailController extends GetxController
       );
       if (i != -1) idx = i + 1;
     }
-    await setSubtitle(idx);
+    _silentTranslate = true;
+    try {
+      await setSubtitle(idx);
+    } finally {
+      _silentTranslate = false;
+    }
   }
 
   void updateMediaListHistory(int aid) {
@@ -1707,6 +1716,7 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    dismissSubtitleTranslateDialog();
     cid.close();
     if (isFileSource) {
       cacheLocalProgress();

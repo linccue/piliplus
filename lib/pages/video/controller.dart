@@ -1136,22 +1136,32 @@ class VideoDetailController extends GetxController
   String get _subTranslateKey =>
       'sub_trans_${bvid.isNotEmpty ? bvid : cid.value}';
 
+  /// 进视频默认不翻译，只有在本视频手动打开过开关才翻译
   bool get subtitleTranslateOn =>
       SubtitleTranslator.configured &&
-      ((GStorage.localCache.get(_subTranslateKey) as bool?) ??
-          Pref.subtitleTranslateEnabled);
+      ((GStorage.localCache.get(_subTranslateKey) as bool?) ?? false);
 
   /// 切换本视频的字幕翻译开关，并立即重新加载当前字幕
   Future<void> setSubtitleTranslateEnabled(bool value) async {
     await GStorage.localCache.put(_subTranslateKey, value);
-    // 开启时如果当前没播字幕，自动挑一条能翻的外语原字幕
-    if (value && vttSubtitlesIndex.value <= 0 && subtitles.isNotEmpty) {
-      final i = subtitles.indexWhere(
-        (e) => !e.lan.startsWith('ai') && !e.lan.contains('zh'),
-      );
-      if (i != -1) {
-        await setSubtitle(i + 1);
-        return;
+    if (!value) subtitleMissingCount.value = 0;
+    // 开启时如果当前没播字幕或播的是中文/中文轨，自动挑一条能翻的外语原字幕
+    if (value && subtitles.isNotEmpty) {
+      final cur = vttSubtitlesIndex.value;
+      var curTranslatable = false;
+      if (cur > 0 && cur <= subtitles.length) {
+        final lan = subtitles[cur - 1].lan;
+        curTranslatable = !lan.startsWith('ai') && !lan.contains('zh');
+      }
+      if (!curTranslatable) {
+        final i = subtitles.indexWhere(
+          (e) => !e.lan.startsWith('ai') && !e.lan.contains('zh'),
+        );
+        if (i != -1) {
+          vttSubtitles.clear();
+          await setSubtitle(i + 1);
+          return;
+        }
       }
     }
     await refreshSubtitleTranslation();

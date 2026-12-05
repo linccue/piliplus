@@ -1352,19 +1352,31 @@ class HeaderControlState extends State<HeaderControl>
                     Obx(() {
                       final missing =
                           videoDetailCtr.subtitleMissingCount.value;
-                      final hasMissing =
-                          videoDetailCtr.subtitleTranslateOn && missing > 0;
+                      final translating =
+                          videoDetailCtr.subtitleTranslating.value;
+                      final failed =
+                          videoDetailCtr.subtitleTranslateFailed.value;
+                      final on = videoDetailCtr.subtitleTranslateOn;
+                      final label = translating
+                          ? '正在翻译…'
+                          : failed
+                          ? '翻译失败，可重试'
+                          : (on && missing > 0)
+                          ? '还有 $missing 句没翻译'
+                          : '没有缺句';
+                      final canRetry =
+                          on && !translating && (failed || missing > 0);
                       return Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Row(
                           children: [
                             Expanded(
                               child: Text(
-                                hasMissing ? '还有 $missing 句没翻译' : '没有缺句',
+                                label,
                                 style: const TextStyle(fontSize: 12),
                               ),
                             ),
-                            if (hasMissing)
+                            if (canRetry)
                               TextButton(
                                 onPressed:
                                     videoDetailCtr.retrySubtitleTranslate,

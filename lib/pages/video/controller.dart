@@ -1127,6 +1127,9 @@ class VideoDetailController extends GetxController
   late final vttSubtitlesIndex = (-1).obs;
   /// 当前字幕里有多少句没翻出来（用于「继续翻译」入口）
   final RxInt subtitleMissingCount = 0.obs;
+  /// 正在翻译 / 翻译失败，用于字幕设置里显示真实状态
+  final RxBool subtitleTranslating = false.obs;
+  final RxBool subtitleTranslateFailed = false.obs;
 
   /// 自动加载字幕时静默翻译，不弹进度框（避免一进视频就被弹层挡住）
   bool _silentTranslate = false;
@@ -1140,7 +1143,10 @@ class VideoDetailController extends GetxController
   /// 切换本视频的字幕翻译开关，并立即重新加载当前字幕
   Future<void> setSubtitleTranslateEnabled(bool value) async {
     _subTranslateSessionOn = value;
-    if (!value) subtitleMissingCount.value = 0;
+    if (!value) {
+      subtitleMissingCount.value = 0;
+      subtitleTranslateFailed.value = false;
+    }
     // 开启时如果当前没播字幕或播的是中文/中文轨，自动挑一条能翻的外语原字幕
     if (value && subtitles.isNotEmpty) {
       final cur = vttSubtitlesIndex.value;
@@ -1420,6 +1426,8 @@ class VideoDetailController extends GetxController
   // 设定字幕轨道
   Future<void> setSubtitle(int index) async {
     subtitleMissingCount.value = 0;
+    subtitleTranslateFailed.value = false;
+    subtitleTranslating.value = false;
     if (index <= 0) {
       await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
       vttSubtitlesIndex.value = index;
@@ -1435,7 +1443,10 @@ class VideoDetailController extends GetxController
           fileName: PathUtils.subtitleExt,
         );
       } else {
-        final result = await _fetchRemoteSubtitleVtt(subtitles[index - 1]);
+        final result = await _fetchRemoteSubtitleVtt(
+          subtitles[index - 1],
+          index: index,
+        );
         if (!isClosed && result != null) {
           subtitle = (isData: true, id: result);
           vttSubtitles[index - 1] = subtitle;
@@ -1448,8 +1459,8 @@ class VideoDetailController extends GetxController
     await _setSub(index, subtitle);
   }
 
-  /// 拉取远程字幕；外语字幕且开了字幕翻译时，先译成中文再生成 vtt
-  Future<String?> _fetchRemoteSubtitleVtt(Subtitle rawSub) async {
+  /// 拉取远程字幕；外语字幕且开了字幕翻译时，先播原文，译文在后台补上
+  Future<String?> _fetchRemoteSubtitleVtt(Subtitle rawSub, {int? index}) async {
     final url = rawSub.subtitleUrl;
     if (url == null || url.isEmpty) return null;
 
@@ -1468,49 +1479,74 @@ class VideoDetailController extends GetxController
     if (isClosed) return null;
     if (body == null || body.isEmpty) return VideoHttp.getSubtitles(url);
 
-    // 分批译文都在本地时不再弹「正在翻译字幕」，直接拼装出译文
+    // 原文先上屏，避免翻译期间一直没字幕；译好后原地替换
+    if (index != null) {
+      unawaited(_translateRemoteSubtitleInBackground(index, url, body));
+    }
+    try {
+      return await compute<List, String>(SubtitleUtils.json2Vtt, body);
+    } catch (_) {
+      return VideoHttp.getSubtitles(url);
+    }
+  }
+
+  /// 后台翻译远程字幕，完成后只更新当前正在播的这条字幕
+  Future<void> _translateRemoteSubtitleInBackground(
+    int index,
+    String url,
+    List body,
+  ) async {
     final quiet = SubtitleTranslator.isFullyCached(body);
     final showProgress = !quiet && !_silentTranslate;
     final job = SubtitleTranslateJob(body.length);
     if (showProgress) showSubtitleTranslateDialog(job);
-    String? vtt;
+    subtitleTranslating.value = true;
+    subtitleTranslateFailed.value = false;
+    List<Map<String, dynamic>>? items;
     var missing = -1;
     var cancelled = false;
     try {
       final res = await SubtitleTranslator.translate(body, job: job);
-      if (isClosed) return null;
       cancelled = res?.cancelled ?? false;
+      items = res?.items;
       missing = res?.missing ?? -1;
-      vtt = await compute<List, String>(
-        SubtitleUtils.json2Vtt,
-        cancelled ? body : (res?.items ?? body),
-      );
     } catch (_) {
-      missing = -1;
-      try {
-        vtt = await compute<List, String>(SubtitleUtils.json2Vtt, body);
-      } catch (_) {}
+      items = null;
     } finally {
+      subtitleTranslating.value = false;
       if (showProgress) dismissSubtitleTranslateDialog(job);
     }
     _toastPrimaryBlockedOnce();
+    if (isClosed) return;
+
     if (cancelled) {
       SmartDialog.showToast('已取消字幕翻译');
-      subtitleMissingCount.value = 0;
-      return vtt;
+      return;
     }
-    if (!quiet) {
-      SmartDialog.showToast(
-        missing < 0
-            ? '字幕翻译失败，已使用原文'
-            : (missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替'),
-      );
+    if (items == null || items.isEmpty) {
+      subtitleTranslateFailed.value = true;
+      if (!quiet) SmartDialog.showToast('字幕翻译失败，已使用原文');
+      return;
     }
+
+    String vtt;
+    try {
+      vtt = await compute<List, String>(SubtitleUtils.json2Vtt, items);
+    } catch (_) {
+      return;
+    }
+    if (isClosed) return;
+    if (missing == 0) await SubtitleTranslator.writeVttCache(url, vtt);
+
+    // 用户可能已经切到别的字幕条，只有还在这一条时才替换
+    if (vttSubtitlesIndex.value != index) return;
+    final data = (isData: true, id: vtt);
+    vttSubtitles[index - 1] = data;
+    await _setSub(index, data);
     subtitleMissingCount.value = missing > 0 ? missing : 0;
-    if (missing == 0 && vtt != null) {
-      await SubtitleTranslator.writeVttCache(url, vtt);
+    if (!quiet) {
+      SmartDialog.showToast(missing == 0 ? '字幕已翻译' : '部分字幕未翻译，已用原文代替');
     }
-    return vtt;
   }
 
   /// 字幕翻译开关/模式变化后，重新加载当前字幕

@@ -15,6 +15,9 @@ void showSubtitleTranslateDialog(SubtitleTranslateJob job) {
     SmartDialog.show(
       tag: _dialogTag,
       animationType: SmartAnimationType.centerFade_otherSlide,
+      // 不画遮罩：字幕翻译进度只是小卡片，遮住视频会变成一层灰屏
+      maskColor: Colors.transparent,
+      keepSingle: true,
       builder: (context) => SubtitleTranslateDialogView(job: job),
     );
   });

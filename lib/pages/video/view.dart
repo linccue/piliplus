@@ -837,85 +837,48 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   Widget childWhenDisabledLandscapeInner(bool isFullScreen) {
     if (useVerticalLayout) {
-      return Obx(() {
-        if (videoDetailController.isVertical.value && !isPortrait) {
-          final double videoHeight = maxHeight - padding.vertical;
-          final double width = videoHeight / Style.aspectRatio16x9;
-          final videoWidth = isFullScreen ? maxWidth : width;
-          final introWidth = (maxWidth - padding.horizontal - width) / 2;
-          final introHeight = maxHeight - padding.top;
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Offstage(
-                offstage: isFullScreen,
-                child: SizedBox(
-                  width: introWidth,
-                  height: introHeight,
-                  child: videoIntro(
-                    width: introWidth,
-                    height: introHeight,
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: videoWidth,
-                height: videoHeight,
-                child: videoPlayer(
-                  width: videoWidth,
-                  height: videoHeight,
-                ),
-              ),
-              Offstage(
-                offstage: isFullScreen,
-                child: SizedBox(
-                  width: introWidth,
-                  height: introHeight,
-                  child: MiniScaffold(
-                    key: videoDetailController.childKey,
-                    body: Column(
-                      children: [
-                        buildTabBar(showIntro: false),
-                        Expanded(
-                          child: tabBarView(
-                            controller: videoDetailController.tabCtr,
-                            children: [
-                              if (videoDetailController.showReply)
-                                videoReplyPanel(),
-                              if (_shouldShowSeasonPanel) seasonPanel,
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-        }
-
-        return _childWhenDisabledLandscapeInner(isFullScreen);
-      });
+      return Obx(
+        () => _childWhenDisabledLandscapeInner(
+          isFullScreen,
+          // 竖屏视频：播放框按 9:16 占满高度。
+          // 仍走同一套结构，只变尺寸，避免 isVertical 变化时
+          // 换成另一棵 widget 树把播放器卸载重建（黑屏）。
+          verticalVideo: videoDetailController.isVertical.value && !isPortrait,
+        ),
+      );
     }
     return _childWhenDisabledLandscapeInner(isFullScreen);
   }
 
-  Widget _childWhenDisabledLandscapeInner(bool isFullScreen) {
-    double width =
-        clampDouble(maxHeight / maxWidth * 1.08, 0.5, 0.7) * maxWidth;
-    if (maxWidth >= 560) {
-      width = maxWidth - clampDouble(maxWidth - width, 280, 425);
+  Widget _childWhenDisabledLandscapeInner(
+    bool isFullScreen, {
+    bool verticalVideo = false,
+  }) {
+    late double width;
+    late double height;
+    if (verticalVideo) {
+      height = max(0.0, maxHeight - padding.vertical);
+      width = height * 9 / 16;
+      final double widthLimit = maxWidth * 0.62;
+      if (width > widthLimit) {
+        width = widthLimit;
+        height = width * 16 / 9;
+      }
+    } else {
+      width = clampDouble(maxHeight / maxWidth * 1.08, 0.5, 0.7) * maxWidth;
+      if (maxWidth >= 560) {
+        width = maxWidth - clampDouble(maxWidth - width, 280, 425);
+      }
+      height = width / Style.aspectRatio16x9;
+      if (height > maxHeight) {
+        return childSplit(Style.aspectRatio16x9);
+      }
     }
     final videoWidth = isFullScreen ? maxWidth : width;
-    final double height = width / Style.aspectRatio16x9;
     final videoHeight = isFullScreen
         ? maxHeight - (isWindowMode && !isPortrait ? 0 : padding.top)
         : height;
-    if (height > maxHeight) {
-      return childSplit(Style.aspectRatio16x9);
-    }
-    final introHeight = maxHeight - height - padding.top;
+    final introHeight = max(0.0, maxHeight - height - padding.top);
     final showIntro =
         videoDetailController.isUgc && videoDetailController.showRelatedVideo;
     return Row(
@@ -1237,6 +1200,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               plPlayerController?.videoController == null
           ? const SizedBox.shrink()
           : PLVideoPlayer(
+              // 布局分支切换（如 isVertical 由 false 变 true）时保留
+              // 同一个播放器实例，避免 texture 被释放导致黑屏
+              key: _plPlayerGlobalKey,
               maxWidth: width,
               maxHeight: height,
               plPlayerController: plPlayerController!,
@@ -1267,6 +1233,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             ),
     ),
   );
+
+  final GlobalKey _plPlayerGlobalKey = GlobalKey();
 
   late ThemeData theme;
   ColorScheme get colorScheme => theme.colorScheme;

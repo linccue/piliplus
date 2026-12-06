@@ -12,6 +12,7 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// B站风格评论昵称色
@@ -87,6 +88,10 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   bool _sending = false;
 
   OverlayEntry? _closeEntry;
+  final GlobalKey _panelKey = GlobalKey();
+  final ValueNotifier<double> _pillY = ValueNotifier<double>(0);
+  final ValueNotifier<bool> _pillVisible = ValueNotifier<bool>(true);
+  ScrollPosition? _pageScroll;
 
   bool _loading = true;
   bool _hot = true;
@@ -107,6 +112,8 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   @override
   void dispose() {
     _unpinCloseButton();
+    _pillY.dispose();
+    _pillVisible.dispose();
     _replyCtl.dispose();
     _replyFocus.dispose();
     super.dispose();
@@ -319,6 +326,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     // 评论区不内部滚动：与卡片一起随页面滚动，
     // 「收起评论」以悬浮层钉在视口底部（见 _pinCloseButton）
     return Container(
+      key: _panelKey,
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 44),
       child: Column(
@@ -332,61 +340,104 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     );
   }
 
-  /// 把「收起评论」钉在视口底部：不随页面/评论滚动移动
+  /// 收起按钮：评论区在视口内时钉在底部；
+  /// 滚过评论区底部后改为贴在评论区最下端，不脱离评论区范围
   void _pinCloseButton() {
     final overlay = Overlay.maybeOf(context) ?? Get.key.currentState?.overlay;
-    debugPrint('[dyn-cmt] pin overlay=${overlay != null}');
     if (overlay == null || _closeEntry != null) return;
-    final entry = OverlayEntry(
-      builder: (_) => Positioned(
-        left: 0,
-        right: 0,
-        bottom: 18,
-        child: Center(
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: widget.onClose,
-              borderRadius: const BorderRadius.all(Radius.circular(20)),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.72),
-                  borderRadius: const BorderRadius.all(Radius.circular(20)),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.keyboard_arrow_down,
-                      size: 18,
-                      color: Colors.white,
-                    ),
-                    const SizedBox(width: 2),
-                    Text(
-                      '收起评论',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.white.withValues(alpha: 0.95),
-                      ),
-                    ),
-                  ],
-                ),
+    _closeEntry = OverlayEntry(
+      builder: (_) => Positioned.fill(
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _pillVisible,
+          builder: (_, visible, __) {
+            if (!visible) return const SizedBox.shrink();
+            return ValueListenableBuilder<double>(
+              valueListenable: _pillY,
+              builder: (_, y, __) => Stack(
+                children: [
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: y,
+                    child: Center(child: _buildClosePill()),
+                  ),
+                ],
               ),
+            );
+          },
+        ),
+      ),
+    );
+    overlay.insert(_closeEntry!);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _pageScroll = Scrollable.maybeOf(context)?.position;
+      _pageScroll?.addListener(_syncPill);
+      _syncPill();
+    });
+  }
+
+  Widget _buildClosePill() {
+    final theme = Theme.of(context);
+    final fg = theme.colorScheme.onSurface.withValues(alpha: 0.85);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: widget.onClose,
+        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surface,
+            borderRadius: const BorderRadius.all(Radius.circular(20)),
+            border: Border.all(
+              color: theme.dividerColor.withValues(alpha: 0.6),
             ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.08),
+                blurRadius: 10,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.keyboard_arrow_down, size: 18, color: fg),
+              const SizedBox(width: 2),
+              Text('收起评论', style: TextStyle(fontSize: 12.5, color: fg)),
+            ],
           ),
         ),
       ),
     );
-    _closeEntry = entry;
-    overlay.insert(entry);
-    debugPrint('[dyn-cmt] pinned');
+  }
+
+  /// 按评论区在视口中的位置计算按钮 y
+  void _syncPill() {
+    if (!mounted || _closeEntry == null) return;
+    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) {
+      _pillVisible.value = false;
+      return;
+    }
+    final offset = box.localToGlobal(Offset.zero);
+    final panelBottom = offset.dy + box.size.height;
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+    const pillHeight = 34.0;
+    const margin = 16.0;
+    final pinnedY = viewportHeight - pillHeight - margin;
+    final blockY = panelBottom - pillHeight - margin;
+    final y = blockY < pinnedY ? blockY : pinnedY;
+    final visible = panelBottom > 0 && offset.dy < viewportHeight;
+    if (_pillVisible.value != visible) _pillVisible.value = visible;
+    if ((_pillY.value - y).abs() > 0.5) _pillY.value = y;
   }
 
   void _unpinCloseButton() {
+    _pageScroll?.removeListener(_syncPill);
+    _pageScroll = null;
     _closeEntry?.remove();
     _closeEntry = null;
   }

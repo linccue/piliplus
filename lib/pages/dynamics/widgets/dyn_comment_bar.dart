@@ -334,7 +334,8 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
 
   /// 把「收起评论」钉在视口底部：不随页面/评论滚动移动
   void _pinCloseButton() {
-    final overlay = Overlay.maybeOf(context);
+    final overlay = Overlay.maybeOf(context) ?? Get.key.currentState?.overlay;
+    debugPrint('[dyn-cmt] pin overlay=${overlay != null}');
     if (overlay == null || _closeEntry != null) return;
     final entry = OverlayEntry(
       builder: (_) => Positioned(
@@ -382,6 +383,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     );
     _closeEntry = entry;
     overlay.insert(entry);
+    debugPrint('[dyn-cmt] pinned');
   }
 
   void _unpinCloseButton() {

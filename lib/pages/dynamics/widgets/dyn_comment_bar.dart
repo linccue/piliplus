@@ -12,7 +12,6 @@ import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// B站风格评论昵称色
@@ -87,12 +86,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   final FocusNode _replyFocus = FocusNode();
   bool _sending = false;
 
-  OverlayEntry? _closeEntry;
   final GlobalKey _panelKey = GlobalKey();
-  final ValueNotifier<double> _pillY = ValueNotifier<double>(0);
-  final ValueNotifier<double> _pillWidth = ValueNotifier<double>(900);
-  final ValueNotifier<bool> _pillVisible = ValueNotifier<bool>(false);
-  ScrollPosition? _pageScroll;
 
   bool _loading = true;
   bool _hot = true;
@@ -105,17 +99,10 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void initState() {
     super.initState();
     _load();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _pinCloseButton();
-    });
   }
 
   @override
   void dispose() {
-    _unpinCloseButton();
-    _pillY.dispose();
-    _pillWidth.dispose();
-    _pillVisible.dispose();
     _replyCtl.dispose();
     _replyFocus.dispose();
     super.dispose();
@@ -325,113 +312,61 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 评论区不内部滚动：与卡片一起随页面滚动，
-    // 「收起评论」以悬浮层钉在视口底部（见 _pinCloseButton）
+    // 评论区自成一块：内部滚动，标题与「收起评论」横条固定在评论区内
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxHeight = screenHeight * 0.55;
     return Container(
       key: _panelKey,
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 58),
+      constraints: BoxConstraints(
+        maxHeight: maxHeight > 470 ? 470 : maxHeight,
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildHeader(theme),
           const SizedBox(height: 8),
-          _buildList(theme),
+          Flexible(
+            // 内部滚动不再触发顶栏显隐
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (_) => true,
+              child: SingleChildScrollView(
+                child: _buildList(theme),
+              ),
+            ),
+          ),
+          _buildCloseBar(),
         ],
       ),
     );
   }
 
-  /// 收起按钮：评论区在视口内时钉在底部；
-  /// 滚过评论区底部后改为贴在评论区最下端，不脱离评论区范围
-  void _pinCloseButton() {
-    final overlay = Overlay.maybeOf(context) ?? Get.key.currentState?.overlay;
-    if (overlay == null || _closeEntry != null) return;
-    _closeEntry = OverlayEntry(
-      builder: (_) => Positioned.fill(
-        child: ValueListenableBuilder<bool>(
-          valueListenable: _pillVisible,
-          builder: (_, visible, __) {
-            if (!visible) return const SizedBox.shrink();
-            return ValueListenableBuilder<double>(
-              valueListenable: _pillY,
-              builder: (_, y, __) => Stack(
-                children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    top: y,
-                    child: _buildCloseBar(),
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    overlay.insert(_closeEntry!);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _pageScroll = Scrollable.maybeOf(context)?.position;
-      _pageScroll?.addListener(_syncPill);
-      _syncPill();
-    });
-  }
-
+  /// 「收起评论」横条：位于评论区内部、列表下方，固定不随评论滚动
   Widget _buildCloseBar() {
     final theme = Theme.of(context);
+    // 不填底色，直接透出评论区原本的背景，保证与评论区底部颜色完全一致
     final fg = theme.colorScheme.onSurface.withValues(alpha: 0.8);
-    // 背景与评论区一致，仅靠位置固定来区分层级
-    final bg = theme.colorScheme.surface;
-    return Center(
-      child: ValueListenableBuilder<double>(
-        valueListenable: _pillWidth,
-        builder: (_, width, __) => InkWell(
+    return Align(
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: InkWell(
           onTap: widget.onClose,
-          child: Container(
-            width: width,
+          child: SizedBox(
+            width: double.infinity,
             height: 50,
-            alignment: Alignment.center,
-            color: bg,
-            child: Text(
-              '收起评论',
-              style: TextStyle(fontSize: 13, color: fg),
+            child: Center(
+              child: Text(
+                '收起评论',
+                style: TextStyle(fontSize: 13, color: fg),
+              ),
             ),
           ),
         ),
       ),
     );
-  }
-
-  /// 按评论区在视口中的位置计算按钮 y
-  void _syncPill() {
-    if (!mounted || _closeEntry == null) return;
-    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) {
-      _pillVisible.value = false;
-      return;
-    }
-    final offset = box.localToGlobal(Offset.zero);
-    final panelBottom = offset.dy + box.size.height;
-    final viewportHeight = MediaQuery.sizeOf(context).height;
-    const pillHeight = 50.0;
-    const margin = 0.0;
-    final barWidth = box.size.width < 900 ? box.size.width : 900.0;
-    if ((_pillWidth.value - barWidth).abs() > 0.5) _pillWidth.value = barWidth;
-    final pinnedY = viewportHeight - pillHeight - margin;
-    final blockY = panelBottom - pillHeight - margin;
-    final y = blockY < pinnedY ? blockY : pinnedY;
-    final visible = panelBottom > 0 && offset.dy < viewportHeight;
-    if (_pillVisible.value != visible) _pillVisible.value = visible;
-    if ((_pillY.value - y).abs() > 0.5) _pillY.value = y;
-  }
-
-  void _unpinCloseButton() {
-    _pageScroll?.removeListener(_syncPill);
-    _pageScroll = null;
-    _closeEntry?.remove();
-    _closeEntry = null;
   }
 
   /// 评论 + 总数 + 最热/最新

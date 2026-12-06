@@ -331,11 +331,16 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
             _buildHeader(theme),
             const SizedBox(height: 8),
             Expanded(
-              child: Scrollbar(
-                controller: _scrollCtl,
-                child: SingleChildScrollView(
+              // 吃掉内部滚动通知：滚动评论区不要触发页面顶栏的隐藏/显示
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (_) => true,
+                child: Scrollbar(
                   controller: _scrollCtl,
-                  child: _buildList(theme),
+                  child: SingleChildScrollView(
+                    controller: _scrollCtl,
+                    physics: const ClampingScrollPhysics(),
+                    child: _buildList(theme),
+                  ),
                 ),
               ),
             ),

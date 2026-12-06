@@ -109,7 +109,12 @@ class DynamicPanel extends StatelessWidget {
                     theme: theme,
                     items: items,
                   ),
-              DynActionBar(item: item),
+              // 仅桌面单列使用卡内展开评论区；移动端保持原行为（点击跳详情页评论）
+              if (PlatformUtils.isDesktop &&
+                  !GlobalData().dynamicsWaterfallFlow)
+                DynActionBar(item: item)
+              else
+                ActionPanel(item: item),
               if (item.modules.moduleFold case final moduleFold?) ...[
                 Divider(
                   height: 1,

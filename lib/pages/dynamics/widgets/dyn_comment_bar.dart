@@ -8,6 +8,9 @@ import 'package:PiliPlus/pages/dynamics/widgets/action_panel.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// B站风格评论昵称色
+const _kNameColor = Color(0xFFFB7299);
+
 /// 卡片底部动作栏 + 就地展开的评论区
 class DynActionBar extends StatefulWidget {
   const DynActionBar({super.key, required this.item});
@@ -123,23 +126,28 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     _load();
   }
 
+  void _toggleReplies(ReplyInfo reply) {
+    final rp = reply.id.toInt();
+    setState(() {
+      if (!_expanded.remove(rp)) {
+        _expanded.add(rp);
+      }
+    });
+  }
+
+  int? get _totalCount => widget.item.modules.moduleStat?.comment?.count;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Container(
       width: double.infinity,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainer.withValues(alpha: 0.45),
-        border: Border(
-          top: BorderSide(color: theme.dividerColor.withValues(alpha: 0.06)),
-        ),
-      ),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildSortRow(theme),
-          const SizedBox(height: 6),
+          _buildHeader(theme),
+          const SizedBox(height: 10),
           _buildList(theme),
           _buildFooter(theme),
         ],
@@ -147,25 +155,21 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     );
   }
 
-  Widget _buildSortRow(ThemeData theme) {
-    Widget chip(String label, bool active, VoidCallback onTap) {
+  /// 评论 + 总数 + 最热/最新
+  Widget _buildHeader(ThemeData theme) {
+    Widget sort(String label, bool active) {
       return GestureDetector(
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: active
-                ? theme.colorScheme.primary.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
-          ),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _switchSort(label == '最热'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           child: Text(
             label,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 13,
               fontWeight: active ? FontWeight.w600 : FontWeight.normal,
               color: active
-                  ? theme.colorScheme.primary
+                  ? theme.colorScheme.onSurface
                   : theme.colorScheme.outline,
             ),
           ),
@@ -173,20 +177,37 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
       );
     }
 
+    final count = _totalCount;
     return Row(
       children: [
         Text(
           '评论',
           style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
             color: theme.colorScheme.onSurface,
           ),
         ),
-        const Spacer(),
-        chip('最热', _hot, () => _switchSort(true)),
-        const SizedBox(width: 4),
-        chip('最新', !_hot, () => _switchSort(false)),
+        if (count != null) ...[
+          const SizedBox(width: 6),
+          Text(
+            NumUtils.numFormat(count),
+            style: TextStyle(
+              fontSize: 13,
+              color: theme.colorScheme.outline,
+            ),
+          ),
+        ],
+        const SizedBox(width: 22),
+        sort('最热', _hot),
+        Text(
+          '|',
+          style: TextStyle(
+            fontSize: 12,
+            color: theme.dividerColor.withValues(alpha: 0.5),
+          ),
+        ),
+        sort('最新', !_hot),
       ],
     );
   }
@@ -222,11 +243,14 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
         for (int i = 0; i < replies.length; i++) ...[
           if (i != 0)
             Divider(
-              height: 18,
+              height: 1,
               thickness: 0.5,
-              color: theme.dividerColor.withValues(alpha: 0.06),
+              color: theme.dividerColor.withValues(alpha: 0.08),
             ),
-          _buildItem(theme, replies[i], 0),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: _buildItem(theme, replies[i], 0),
+          ),
         ],
       ],
     );
@@ -237,158 +261,147 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     final children = reply.replies;
     final total = reply.count.toInt();
     final pictures = reply.content.pictures;
+    final avatarSize = depth == 0 ? 34.0 : 24.0;
+    final hasReplies = depth == 0 && children.isNotEmpty && total > 0;
 
-    return Column(
+    return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipOval(
-              child: NetworkImgLayer(
-                width: depth == 0 ? 30 : 22,
-                height: depth == 0 ? 30 : 22,
-                src: reply.member.face,
-                type: .avatar,
+        ClipOval(
+          child: NetworkImgLayer(
+            width: avatarSize,
+            height: avatarSize,
+            src: reply.member.face,
+            type: .avatar,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                reply.member.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: depth == 0 ? 12.5 : 12,
+                  fontWeight: FontWeight.w600,
+                  color: _kNameColor,
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          reply.member.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: depth == 0 ? 12.5 : 12,
-                            fontWeight: FontWeight.w600,
-                            color: theme.colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                      if (reply.like.toInt() > 0) ...[
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.thumb_up_outlined,
-                          size: 11,
-                          color: theme.colorScheme.outline,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          NumUtils.numFormat(reply.like.toInt()),
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: theme.colorScheme.outline,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    reply.content.message,
-                    style: TextStyle(
-                      fontSize: depth == 0 ? 13 : 12.5,
-                      height: 1.5,
-                      color: theme.colorScheme.onSurface,
-                    ),
-                  ),
-                  if (pictures.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final pic in pictures)
-                          ClipRRect(
-                            borderRadius: const BorderRadius.all(
-                              Radius.circular(6),
-                            ),
-                            child: NetworkImgLayer(
-                              width: 64,
-                              height: 64,
-                              src: pic.imgSrc,
-                              quality: 60,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                  if (depth == 0 && children.isNotEmpty && total > 0) ...[
-                    const SizedBox(height: 6),
-                    InkWell(
-                      onTap: () {
-                        final rp = reply.id.toInt();
-                        setState(() {
-                          if (isOpen) {
-                            _expanded.remove(rp);
-                          } else {
-                            _expanded.add(rp);
-                          }
-                        });
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          isOpen ? '收起回复' : '共 $total 条回复',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: theme.colorScheme.primary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (isOpen)
-                      Container(
-                        margin: const EdgeInsets.only(top: 6),
-                        padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainer.withValues(
-                            alpha: 0.5,
-                          ),
-                          borderRadius: const BorderRadius.all(
-                            Radius.circular(8),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            for (int i = 0; i < children.length; i++) ...[
-                              if (i != 0) const SizedBox(height: 10),
-                              _buildItem(theme, children[i], 1),
-                            ],
-                          ],
+              const SizedBox(height: 4),
+              Text(
+                reply.content.message,
+                style: TextStyle(
+                  fontSize: depth == 0 ? 13 : 12.5,
+                  height: 1.5,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
+              if (pictures.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final pic in pictures)
+                      ClipRRect(
+                        borderRadius: const BorderRadius.all(Radius.circular(6)),
+                        child: NetworkImgLayer(
+                          width: 64,
+                          height: 64,
+                          src: pic.imgSrc,
+                          quality: 60,
                         ),
                       ),
                   ],
-                ],
-              ),
-            ),
-          ],
+                ),
+              ],
+              const SizedBox(height: 6),
+              _buildMeta(theme, reply, depth, hasReplies, isOpen),
+              if (hasReplies && isOpen) ...[
+                const SizedBox(height: 8),
+                for (int i = 0; i < children.length; i++)
+                  Padding(
+                    padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
+                    child: _buildItem(theme, children[i], depth + 1),
+                  ),
+              ],
+            ],
+          ),
         ),
       ],
     );
   }
 
+  Widget _buildMeta(
+    ThemeData theme,
+    ReplyInfo reply,
+    int depth,
+    bool hasReplies,
+    bool isOpen,
+  ) {
+    final outline = theme.colorScheme.outline;
+    final style = TextStyle(
+      fontSize: depth == 0 ? 11.5 : 11,
+      color: outline,
+    );
+    final like = reply.like.toInt();
+    final text = hasReplies
+        ? (isOpen ? '收起回复' : '共 ${reply.count.toInt()} 条回复，点击查看')
+        : null;
+
+    return Row(
+      children: [
+        Text(_timeFrom(reply.ctime.toInt()), style: style),
+        const SizedBox(width: 14),
+        Icon(Icons.thumb_up_outlined, size: 12, color: outline),
+        if (like > 0) ...[
+          const SizedBox(width: 3),
+          Text(NumUtils.numFormat(like), style: style),
+        ],
+        const SizedBox(width: 14),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: depth == 0 ? () => _toggleReplies(reply) : null,
+          child: Text(
+            text ?? '回复',
+            style: style.copyWith(
+              color: hasReplies ? _kNameColor : outline,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static String _timeFrom(int seconds) {
+    if (seconds <= 0) return '';
+    final now = DateTime.now();
+    final t = DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+    final diff = now.difference(t);
+    if (diff.inMinutes < 1) return '刚刚';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}分钟前';
+    if (diff.inHours < 24) return '${diff.inHours}小时前';
+    if (diff.inDays < 30) return '${diff.inDays}天前';
+    if (t.year == now.year) return '${t.month}月${t.day}日';
+    return '${t.year}-${t.month}-${t.day}';
+  }
+
   Widget _buildFooter(ThemeData theme) {
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(top: 4, bottom: 6),
       child: Center(
-        child: TextButton.icon(
+        child: TextButton(
           onPressed: widget.onClose,
-          icon: const Icon(Icons.keyboard_arrow_up, size: 18),
-          label: const Text('收起', style: TextStyle(fontSize: 12.5)),
           style: TextButton.styleFrom(
             foregroundColor: theme.colorScheme.outline,
             padding: const EdgeInsets.symmetric(horizontal: 16),
             minimumSize: const Size(0, 32),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
+          child: const Text('收起评论', style: TextStyle(fontSize: 12.5)),
         ),
       ),
     );

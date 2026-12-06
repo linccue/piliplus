@@ -90,7 +90,8 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   OverlayEntry? _closeEntry;
   final GlobalKey _panelKey = GlobalKey();
   final ValueNotifier<double> _pillY = ValueNotifier<double>(0);
-  final ValueNotifier<bool> _pillVisible = ValueNotifier<bool>(true);
+  final ValueNotifier<double> _pillWidth = ValueNotifier<double>(900);
+  final ValueNotifier<bool> _pillVisible = ValueNotifier<bool>(false);
   ScrollPosition? _pageScroll;
 
   bool _loading = true;
@@ -113,6 +114,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void dispose() {
     _unpinCloseButton();
     _pillY.dispose();
+    _pillWidth.dispose();
     _pillVisible.dispose();
     _replyCtl.dispose();
     _replyFocus.dispose();
@@ -328,7 +330,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     return Container(
       key: _panelKey,
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 44),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 58),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -359,7 +361,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
                     left: 0,
                     right: 0,
                     top: y,
-                    child: Center(child: _buildClosePill()),
+                    child: _buildCloseBar(),
                   ),
                 ],
               ),
@@ -377,37 +379,25 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     });
   }
 
-  Widget _buildClosePill() {
+  Widget _buildCloseBar() {
     final theme = Theme.of(context);
-    final fg = theme.colorScheme.onSurface.withValues(alpha: 0.85);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: widget.onClose,
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
-            border: Border.all(
-              color: theme.dividerColor.withValues(alpha: 0.6),
+    final fg = theme.colorScheme.onSurface.withValues(alpha: 0.8);
+    // 背景与评论区一致，仅靠位置固定来区分层级
+    final bg = theme.colorScheme.surface;
+    return Center(
+      child: ValueListenableBuilder<double>(
+        valueListenable: _pillWidth,
+        builder: (_, width, __) => InkWell(
+          onTap: widget.onClose,
+          child: Container(
+            width: width,
+            height: 50,
+            alignment: Alignment.center,
+            color: bg,
+            child: Text(
+              '收起评论',
+              style: TextStyle(fontSize: 13, color: fg),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.08),
-                blurRadius: 10,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.keyboard_arrow_down, size: 18, color: fg),
-              const SizedBox(width: 2),
-              Text('收起评论', style: TextStyle(fontSize: 12.5, color: fg)),
-            ],
           ),
         ),
       ),
@@ -425,8 +415,10 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     final offset = box.localToGlobal(Offset.zero);
     final panelBottom = offset.dy + box.size.height;
     final viewportHeight = MediaQuery.sizeOf(context).height;
-    const pillHeight = 34.0;
-    const margin = 16.0;
+    const pillHeight = 50.0;
+    const margin = 0.0;
+    final barWidth = box.size.width < 900 ? box.size.width : 900.0;
+    if ((_pillWidth.value - barWidth).abs() > 0.5) _pillWidth.value = barWidth;
     final pinnedY = viewportHeight - pillHeight - margin;
     final blockY = panelBottom - pillHeight - margin;
     final y = blockY < pinnedY ? blockY : pinnedY;

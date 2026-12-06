@@ -1,6 +1,4 @@
-﻿import 'dart:math' as math;
-
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+﻿import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show Mode, ReplyInfo;
 import 'package:PiliPlus/grpc/reply.dart';
@@ -88,7 +86,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   final FocusNode _replyFocus = FocusNode();
   bool _sending = false;
 
-  final ScrollController _scrollCtl = ScrollController();
+  OverlayEntry? _closeEntry;
 
   bool _loading = true;
   bool _hot = true;
@@ -101,13 +99,16 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void initState() {
     super.initState();
     _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _pinCloseButton();
+    });
   }
 
   @override
   void dispose() {
+    _unpinCloseButton();
     _replyCtl.dispose();
     _replyFocus.dispose();
-    _scrollCtl.dispose();
     super.dispose();
   }
 
@@ -315,45 +316,77 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 固定高度：列表在内部滚动，底部「收起评论」始终留在原位
-    final maxHeight = math.min(
-      MediaQuery.sizeOf(context).height * 0.42,
-      360.0,
-    );
+    // 评论区不内部滚动：与卡片一起随页面滚动，
+    // 「收起评论」以悬浮层钉在视口底部（见 _pinCloseButton）
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
-      child: SizedBox(
-        height: maxHeight,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(theme),
-            const SizedBox(height: 8),
-            Expanded(
-              // 吃掉内部滚动通知：滚动评论区不要触发页面顶栏的隐藏/显示
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (_) => true,
-                child: Scrollbar(
-                  controller: _scrollCtl,
-                  child: SingleChildScrollView(
-                    controller: _scrollCtl,
-                    physics: const ClampingScrollPhysics(),
-                    child: _buildList(theme),
-                  ),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 44),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(theme),
+          const SizedBox(height: 8),
+          _buildList(theme),
+        ],
+      ),
+    );
+  }
+
+  /// 把「收起评论」钉在视口底部：不随页面/评论滚动移动
+  void _pinCloseButton() {
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null || _closeEntry != null) return;
+    final entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: 0,
+        right: 0,
+        bottom: 18,
+        child: Center(
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: widget.onClose,
+              borderRadius: const BorderRadius.all(Radius.circular(20)),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.72),
+                  borderRadius: const BorderRadius.all(Radius.circular(20)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.keyboard_arrow_down,
+                      size: 18,
+                      color: Colors.white,
+                    ),
+                    const SizedBox(width: 2),
+                    Text(
+                      '收起评论',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.white.withValues(alpha: 0.95),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            Divider(
-              height: 1,
-              thickness: 0.5,
-              color: theme.dividerColor.withValues(alpha: 0.08),
-            ),
-            _buildFooter(theme),
-          ],
+          ),
         ),
       ),
     );
+    _closeEntry = entry;
+    overlay.insert(entry);
+  }
+
+  void _unpinCloseButton() {
+    _closeEntry?.remove();
+    _closeEntry = null;
   }
 
   /// 评论 + 总数 + 最热/最新
@@ -693,21 +726,4 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     return '${t.year}-${t.month}-${t.day}';
   }
 
-  Widget _buildFooter(ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Center(
-        child: TextButton(
-          onPressed: widget.onClose,
-          style: TextButton.styleFrom(
-            foregroundColor: theme.colorScheme.outline,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            minimumSize: const Size(0, 32),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          child: const Text('收起评论', style: TextStyle(fontSize: 12.5)),
-        ),
-      ),
-    );
-  }
 }

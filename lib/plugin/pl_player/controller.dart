@@ -477,7 +477,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       : Pref.defaultVideoQa;
   late int cacheAudioQa = Pref.defaultAudioQa;
   bool enableHeart = true;
-  late final String? hwdec = Pref.enableHA ? Pref.hardwareDecoding : null;
+  // 桌面端强制走硬件加速（GPU 纹理）渲染：S/W 渲染在部分竖屏视频上
+  // 只出声音、绘制区域为 0×0，画面全黑。
+  late final String? hwdec = (Pref.enableHA || PlatformUtils.isDesktop)
+      ? Pref.hardwareDecoding
+      : null;
 
   late final progressType = Pref.btmProgressBehavior;
   late final enableQuickDouble = Pref.enableQuickDouble;

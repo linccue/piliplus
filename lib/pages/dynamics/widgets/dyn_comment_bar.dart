@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
@@ -317,8 +317,8 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     final theme = Theme.of(context);
     // 固定高度：列表在内部滚动，底部「收起评论」始终留在原位
     final maxHeight = math.min(
-      MediaQuery.sizeOf(context).height * 0.55,
-      470.0,
+      MediaQuery.sizeOf(context).height * 0.42,
+      360.0,
     );
     return Container(
       width: double.infinity,

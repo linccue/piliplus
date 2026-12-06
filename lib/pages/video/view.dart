@@ -830,8 +830,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
+  /// 竖屏视频：桌面端始终使用竖版播放区（9:16 撑满高度），
+  /// 避免 16:9 播放框里竖屏画面缩成中间一条。
+  bool get useVerticalLayout =>
+      enableVerticalExpand || PlatformUtils.isDesktop;
+
   Widget childWhenDisabledLandscapeInner(bool isFullScreen) {
-    if (enableVerticalExpand) {
+    if (useVerticalLayout) {
       return Obx(() {
         if (videoDetailController.isVertical.value && !isPortrait) {
           final double videoHeight = maxHeight - padding.vertical;
@@ -1012,7 +1017,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   });
 
   Widget childWhenDisabledAlmostSquareInner(bool isFullScreen) {
-    if (enableVerticalExpand) {
+    if (useVerticalLayout) {
       return Obx(
         () {
           if (videoDetailController.isVertical.value && !isPortrait) {

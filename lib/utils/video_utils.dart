@@ -28,6 +28,26 @@ abstract final class VideoUtils {
     CDNService? defaultCDNService,
     bool isAudio = false,
   }) {
+    return _avoidFlakyHost(
+      _getCdnUrl(urls, defaultCDNService: defaultCDNService, isAudio: isAudio),
+    );
+  }
+
+  /// 冷备/PCDN 节点在部分网络下 TLS 连接会被重置（-10054），换到可用镜像
+  static final _flakyHostRegex = RegExp(r'estgcos|\.edge\.');
+
+  static String _avoidFlakyHost(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme || uri.host.isEmpty) return url;
+    if (!_flakyHostRegex.hasMatch(uri.host) && uri.port != 4483) return url;
+    return uri.replace(host: CDNService.ali.host, port: 443).toString();
+  }
+
+  static String _getCdnUrl(
+    Iterable<String> urls, {
+    CDNService? defaultCDNService,
+    bool isAudio = false,
+  }) {
     defaultCDNService ??= cdnService;
 
     if (defaultCDNService == CDNService.baseUrl) {

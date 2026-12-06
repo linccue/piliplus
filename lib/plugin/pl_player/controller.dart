@@ -1132,6 +1132,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         }
         if (event.startsWith("Failed to open https://") ||
             event.startsWith("Can not open external file https://") ||
+            //tls: IO error: Error number -10054 occurred
+            //部分冷备/PCDN 节点的 TLS 连接会被重置，换线路重试
+            event.startsWith('tls: IO error') ||
             //tcp: ffurl_read returned 0xdfb9b0bb
             //tcp: ffurl_read returned 0xffffff99
             event.startsWith('tcp: ffurl_read returned ')) {

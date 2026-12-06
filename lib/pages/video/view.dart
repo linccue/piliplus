@@ -831,9 +831,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   Widget childWhenDisabledLandscapeInner(bool isFullScreen) {
-    // 「竖屏扩大展示」在桌面端会导致播放器不开始播放（黑屏），
-    // 桌面端固定走原来的 16:9 播放框布局，该功能只在移动端生效。
-    if (enableVerticalExpand && PlatformUtils.isMobile) {
+    if (enableVerticalExpand) {
       return Obx(() {
         if (videoDetailController.isVertical.value && !isPortrait) {
           final double videoHeight = maxHeight - padding.vertical;
@@ -1014,9 +1012,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   });
 
   Widget childWhenDisabledAlmostSquareInner(bool isFullScreen) {
-    // 「竖屏扩大展示」在桌面端会导致播放器不开始播放（黑屏），
-    // 桌面端固定走原来的 16:9 播放框布局，该功能只在移动端生效。
-    if (enableVerticalExpand && PlatformUtils.isMobile) {
+    if (enableVerticalExpand) {
       return Obx(
         () {
           if (videoDetailController.isVertical.value && !isPortrait) {

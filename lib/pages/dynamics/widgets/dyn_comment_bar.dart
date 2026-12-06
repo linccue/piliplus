@@ -654,7 +654,9 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     final like = reply.like.toInt() + (_likeDelta[rp] ?? 0);
     final liked = _liked.contains(rp);
     final replyLabel = hasReplies
-        ? (isOpen ? '收起回复' : '查看回复')
+        ? (isOpen
+            ? '收起回复'
+            : '共 ${reply.count.toInt()} 条回复，点击查看')
         : '回复';
 
     return Row(

@@ -1,11 +1,19 @@
+import 'dart:math' as math;
+
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show Mode, ReplyInfo;
 import 'package:PiliPlus/grpc/reply.dart';
 import 'package:PiliPlus/http/loading_state.dart';
+import 'package:PiliPlus/http/reply.dart';
+import 'package:PiliPlus/http/video.dart';
+import 'package:PiliPlus/models/common/image_preview_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/action_panel.dart';
+import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
+import 'package:PiliPlus/utils/page_utils.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// B站风格评论昵称色
@@ -63,14 +71,44 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   static const int _maxReplies = 20;
 
   List<ReplyInfo>? _replies;
+
+  /// 已展开回复的一级评论 id
   final Set<int> _expanded = {};
+
+  /// 按需拉取到的完整回复列表（rpid -> replies）
+  final Map<int, List<ReplyInfo>> _moreReplies = {};
+  final Set<int> _loadingMore = {};
+
+  /// 本地点赞状态与增量
+  final Set<int> _liked = {};
+  final Map<int, int> _likeDelta = {};
+
+  ReplyInfo? _replyTarget;
+  final TextEditingController _replyCtl = TextEditingController();
+  final FocusNode _replyFocus = FocusNode();
+  bool _sending = false;
+
+  final ScrollController _scrollCtl = ScrollController();
+
   bool _loading = true;
   bool _hot = true;
+
+  int get _type => widget.item.basic?.commentType ?? 0;
+  int get _oid =>
+      int.tryParse(widget.item.basic?.commentIdStr ?? '') ?? 0;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _replyCtl.dispose();
+    _replyFocus.dispose();
+    _scrollCtl.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -106,6 +144,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
           _replies = const [];
         }
         _expanded.clear();
+        _moreReplies.clear();
       });
     } catch (_) {
       if (mounted) {
@@ -126,13 +165,149 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     _load();
   }
 
-  void _toggleReplies(ReplyInfo reply) {
+  /// 某条评论当前要展示的回复列表
+  List<ReplyInfo> _childrenOf(ReplyInfo reply) {
     final rp = reply.id.toInt();
+    return _moreReplies[rp] ?? reply.replies;
+  }
+
+  /// 展开 / 收起回复（展开时按需补齐全部回复）
+  Future<void> _toggleReplies(ReplyInfo reply) async {
+    final rp = reply.id.toInt();
+    if (_expanded.contains(rp)) {
+      setState(() => _expanded.remove(rp));
+      return;
+    }
     setState(() {
-      if (!_expanded.remove(rp)) {
-        _expanded.add(rp);
+      _expanded.add(rp);
+      _replyTarget = null;
+    });
+    final total = reply.count.toInt();
+    final loaded = _childrenOf(reply).length;
+    if (loaded >= total || _loadingMore.contains(rp)) return;
+    setState(() => _loadingMore.add(rp));
+    final res = await ReplyGrpc.detailList(
+      type: _type,
+      oid: _oid,
+      root: rp,
+      rpid: rp,
+      mode: _hot ? Mode.MAIN_LIST_HOT : Mode.MAIN_LIST_TIME,
+      offset: '',
+    );
+    if (!mounted) return;
+    setState(() {
+      _loadingMore.remove(rp);
+      if (res case Success(:final response)) {
+        _moreReplies[rp] = response.root.replies;
       }
     });
+  }
+
+  Future<void> _like(ReplyInfo reply) async {
+    if (!Accounts.main.isLogin) {
+      SmartDialog.showToast('账号未登录');
+      return;
+    }
+    final rp = reply.id.toInt();
+    final liked = _liked.contains(rp);
+    setState(() {
+      if (liked) {
+        _liked.remove(rp);
+        _likeDelta[rp] = (_likeDelta[rp] ?? 0) - 1;
+      } else {
+        _liked.add(rp);
+        _likeDelta[rp] = (_likeDelta[rp] ?? 0) + 1;
+      }
+    });
+    final res = await ReplyHttp.likeReply(
+      type: _type,
+      oid: _oid,
+      rpid: rp,
+      action: liked ? 0 : 1,
+    );
+    if (!mounted) return;
+    if (!res.isSuccess) {
+      setState(() {
+        if (liked) {
+          _liked.add(rp);
+          _likeDelta[rp] = (_likeDelta[rp] ?? 0) + 1;
+        } else {
+          _liked.remove(rp);
+          _likeDelta[rp] = (_likeDelta[rp] ?? 0) - 1;
+        }
+      });
+      SmartDialog.showToast('操作失败');
+    }
+  }
+
+  void _startReply(ReplyInfo reply) {
+    if (!Accounts.main.isLogin) {
+      SmartDialog.showToast('账号未登录');
+      return;
+    }
+    setState(() => _replyTarget = reply);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _replyFocus.requestFocus();
+    });
+  }
+
+  Future<void> _sendReply() async {
+    final target = _replyTarget;
+    if (target == null || _sending) return;
+    final text = _replyCtl.text.trim();
+    if (text.isEmpty) return;
+    setState(() => _sending = true);
+    final root = target.root.toInt() != 0
+        ? target.root.toInt()
+        : target.id.toInt();
+    final res = await VideoHttp.replyAdd(
+      type: _type,
+      oid: _oid,
+      message: text,
+      root: root,
+      parent: target.id.toInt(),
+    );
+    if (!mounted) return;
+    if (res case Success(:final response)) {
+      setState(() {
+        _sending = false;
+        _replyCtl.clear();
+        _replyTarget = null;
+        _expanded.add(root);
+        final list = _moreReplies.putIfAbsent(root, () {
+          final rp = _findReply(root);
+          return rp == null ? <ReplyInfo>[] : List.of(rp.replies);
+        });
+        if (response != null) list.add(response);
+      });
+    } else {
+      setState(() => _sending = false);
+      SmartDialog.showToast('发送失败');
+    }
+  }
+
+  ReplyInfo? _findReply(int rpid) {
+    final list = _replies;
+    if (list == null) return null;
+    for (final r in list) {
+      if (r.id.toInt() == rpid) return r;
+      for (final c in r.replies) {
+        if (c.id.toInt() == rpid) return c;
+      }
+    }
+    return null;
+  }
+
+  void _viewImages(List pictures, int index) {
+    final list = <SourceModel>[
+      for (final pic in pictures)
+        SourceModel(
+          url: pic.imgSrc,
+          width: pic.imgWidth > 0 ? pic.imgWidth.toInt() : null,
+          height: pic.imgHeight > 0 ? pic.imgHeight.toInt() : null,
+        ),
+    ];
+    PageUtils.imageView(initialPage: index, imgList: list);
   }
 
   int? get _totalCount => widget.item.modules.moduleStat?.comment?.count;
@@ -140,17 +315,38 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // 固定高度：列表在内部滚动，底部「收起评论」始终留在原位
+    final maxHeight = math.min(
+      MediaQuery.sizeOf(context).height * 0.55,
+      470.0,
+    );
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(theme),
-          const SizedBox(height: 10),
-          _buildList(theme),
-          _buildFooter(theme),
-        ],
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 2),
+      child: SizedBox(
+        height: maxHeight,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildHeader(theme),
+            const SizedBox(height: 8),
+            Expanded(
+              child: Scrollbar(
+                controller: _scrollCtl,
+                child: SingleChildScrollView(
+                  controller: _scrollCtl,
+                  child: _buildList(theme),
+                ),
+              ),
+            ),
+            Divider(
+              height: 1,
+              thickness: 0.5,
+              color: theme.dividerColor.withValues(alpha: 0.08),
+            ),
+            _buildFooter(theme),
+          ],
+        ),
       ),
     );
   }
@@ -192,10 +388,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
           const SizedBox(width: 6),
           Text(
             NumUtils.numFormat(count),
-            style: TextStyle(
-              fontSize: 13,
-              color: theme.colorScheme.outline,
-            ),
+            style: TextStyle(fontSize: 13, color: theme.colorScheme.outline),
           ),
         ],
         const SizedBox(width: 22),
@@ -257,12 +450,14 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   }
 
   Widget _buildItem(ThemeData theme, ReplyInfo reply, int depth) {
-    final isOpen = _expanded.contains(reply.id.toInt());
-    final children = reply.replies;
+    final rp = reply.id.toInt();
+    final isOpen = _expanded.contains(rp);
+    final children = _childrenOf(reply);
     final total = reply.count.toInt();
     final pictures = reply.content.pictures;
     final avatarSize = depth == 0 ? 34.0 : 24.0;
-    final hasReplies = depth == 0 && children.isNotEmpty && total > 0;
+    final hasReplies = depth == 0 && total > 0;
+    final showReplies = hasReplies && isOpen;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -305,14 +500,19 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
                   spacing: 6,
                   runSpacing: 6,
                   children: [
-                    for (final pic in pictures)
-                      ClipRRect(
-                        borderRadius: const BorderRadius.all(Radius.circular(6)),
-                        child: NetworkImgLayer(
-                          width: 64,
-                          height: 64,
-                          src: pic.imgSrc,
-                          quality: 60,
+                    for (int i = 0; i < pictures.length; i++)
+                      GestureDetector(
+                        onTap: () => _viewImages(pictures, i),
+                        child: ClipRRect(
+                          borderRadius: const BorderRadius.all(
+                            Radius.circular(6),
+                          ),
+                          child: NetworkImgLayer(
+                            width: 64,
+                            height: 64,
+                            src: pictures[i].imgSrc,
+                            quality: 60,
+                          ),
                         ),
                       ),
                   ],
@@ -320,8 +520,23 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
               ],
               const SizedBox(height: 6),
               _buildMeta(theme, reply, depth, hasReplies, isOpen),
-              if (hasReplies && isOpen) ...[
+              if (_replyTarget?.id == reply.id) ...[
                 const SizedBox(height: 8),
+                _buildComposer(theme, reply),
+              ],
+              if (showReplies) ...[
+                const SizedBox(height: 8),
+                if (_loadingMore.contains(rp))
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      '正在加载回复…',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: theme.colorScheme.outline,
+                      ),
+                    ),
+                  ),
                 for (int i = 0; i < children.length; i++)
                   Padding(
                     padding: EdgeInsets.only(top: i == 0 ? 0 : 10),
@@ -343,34 +558,118 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     bool isOpen,
   ) {
     final outline = theme.colorScheme.outline;
-    final style = TextStyle(
-      fontSize: depth == 0 ? 11.5 : 11,
-      color: outline,
-    );
-    final like = reply.like.toInt();
-    final text = hasReplies
-        ? (isOpen ? '收起回复' : '共 ${reply.count.toInt()} 条回复，点击查看')
-        : null;
+    final rp = reply.id.toInt();
+    final style = TextStyle(fontSize: depth == 0 ? 11.5 : 11, color: outline);
+    final like = reply.like.toInt() + (_likeDelta[rp] ?? 0);
+    final liked = _liked.contains(rp);
+    final replyLabel = hasReplies
+        ? (isOpen ? '收起回复' : '查看回复')
+        : '回复';
 
     return Row(
       children: [
         Text(_timeFrom(reply.ctime.toInt()), style: style),
         const SizedBox(width: 14),
-        Icon(Icons.thumb_up_outlined, size: 12, color: outline),
-        if (like > 0) ...[
-          const SizedBox(width: 3),
-          Text(NumUtils.numFormat(like), style: style),
-        ],
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _like(reply),
+          child: Row(
+            children: [
+              Icon(
+                liked ? Icons.thumb_up : Icons.thumb_up_outlined,
+                size: 12,
+                color: liked ? _kNameColor : outline,
+              ),
+              if (like > 0) ...[
+                const SizedBox(width: 3),
+                Text(
+                  NumUtils.numFormat(like),
+                  style: liked ? style.copyWith(color: _kNameColor) : style,
+                ),
+              ],
+            ],
+          ),
+        ),
         const SizedBox(width: 14),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: depth == 0 ? () => _toggleReplies(reply) : null,
+          onTap: hasReplies ? () => _toggleReplies(reply) : () => _startReply(reply),
           child: Text(
-            text ?? '回复',
-            style: style.copyWith(
-              color: hasReplies ? _kNameColor : outline,
+            replyLabel,
+            style: style.copyWith(color: hasReplies ? _kNameColor : outline),
+          ),
+        ),
+        if (hasReplies) ...[
+          const SizedBox(width: 12),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _startReply(reply),
+            child: Text('回复', style: style),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildComposer(ThemeData theme, ReplyInfo reply) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _replyCtl,
+            focusNode: _replyFocus,
+            minLines: 1,
+            maxLines: 4,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.4,
+              color: theme.colorScheme.onSurface,
+            ),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: '回复 @${reply.member.name}',
+              hintStyle: TextStyle(
+                fontSize: 12.5,
+                color: theme.colorScheme.outline,
+              ),
+              filled: true,
+              fillColor: theme.colorScheme.surfaceContainer.withValues(
+                alpha: 0.5,
+              ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 8,
+              ),
+              border: const OutlineInputBorder(
+                borderRadius: BorderRadius.all(Radius.circular(8)),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          onPressed: _sending ? null : _sendReply,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: Text(_sending ? '发送中' : '发送'),
+        ),
+        TextButton(
+          onPressed: () => setState(() {
+            _replyTarget = null;
+            _replyCtl.clear();
+          }),
+          style: TextButton.styleFrom(
+            foregroundColor: theme.colorScheme.outline,
+            minimumSize: const Size(0, 32),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          child: const Text('取消'),
         ),
       ],
     );
@@ -391,7 +690,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
 
   Widget _buildFooter(ThemeData theme) {
     return Padding(
-      padding: const EdgeInsets.only(top: 4, bottom: 6),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Center(
         child: TextButton(
           onPressed: widget.onClose,

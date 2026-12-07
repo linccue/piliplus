@@ -15,7 +15,10 @@ import 'package:material_ui/material_ui.dart';
 /// 桌面端动态页右侧栏：收藏夹 + 稍后再看
 /// 默认各展示 3 条，可展开更多
 class DynamicsSidePanel extends StatefulWidget {
-  const DynamicsSidePanel({super.key});
+  const DynamicsSidePanel({super.key, this.trailing});
+
+  /// 「稍后再看」下方追加的模块（如从顶栏迁移过来的按钮组）
+  final Widget? trailing;
 
   @override
   State<DynamicsSidePanel> createState() => _DynamicsSidePanelState();
@@ -132,6 +135,10 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
             onToggle: () => setState(() => _laterExpand = !_laterExpand),
             child: _buildLaterList(theme),
           ),
+          if (widget.trailing != null) ...[
+            const SizedBox(height: 12),
+            widget.trailing!,
+          ],
         ],
       ),
     );

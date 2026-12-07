@@ -66,7 +66,9 @@ class _DynCommentPanel extends StatefulWidget {
 }
 
 class _DynCommentPanelState extends State<_DynCommentPanel> {
-  static const int _maxReplies = 20;
+  /// 展开后默认展示的评论条数
+  static const int _maxReplies = 10;
+  static const double _barHeight = 50;
 
   List<ReplyInfo>? _replies;
 
@@ -88,6 +90,10 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
 
   final GlobalKey _panelKey = GlobalKey();
 
+  /// 「收起评论」横条相对评论区顶部的偏移（随整页滚动重算）
+  final ValueNotifier<double> _barTop = ValueNotifier<double>(0);
+  ScrollPosition? _scrollPos;
+
   bool _loading = true;
   bool _hot = true;
 
@@ -102,10 +108,42 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 监听整页滚动，重算「收起评论」横条位置
+    final pos = Scrollable.maybeOf(context)?.position;
+    if (!identical(pos, _scrollPos)) {
+      _scrollPos?.removeListener(_recalcBar);
+      _scrollPos = pos;
+      _scrollPos?.addListener(_recalcBar);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recalcBar());
+  }
+
+  @override
   void dispose() {
+    _scrollPos?.removeListener(_recalcBar);
+    _barTop.dispose();
     _replyCtl.dispose();
     _replyFocus.dispose();
     super.dispose();
+  }
+
+  /// 横条贴屏幕底部；滚过评论区后落到评论区最低端
+  void _recalcBar() {
+    if (!mounted) return;
+    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
+    final viewport = _scrollPos?.context.findRenderObject() as RenderBox?;
+    if (box == null || viewport == null) return;
+    if (!box.hasSize || !viewport.hasSize) return;
+    final topInViewport =
+        box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    final maxTop = box.size.height - _barHeight;
+    final target = (viewport.size.height - topInViewport - _barHeight)
+        .clamp(0.0, maxTop < 0 ? 0.0 : maxTop);
+    if ((target - _barTop.value).abs() > 0.5) {
+      _barTop.value = target;
+    }
   }
 
   Future<void> _load() async {
@@ -312,55 +350,61 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 评论区自成一块：内部滚动，标题与「收起评论」横条固定在评论区内
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final maxHeight = screenHeight * 0.55;
-    return Container(
-      key: _panelKey,
-      width: double.infinity,
-      constraints: BoxConstraints(
-        maxHeight: maxHeight > 470 ? 470 : maxHeight,
-      ),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(theme),
-          const SizedBox(height: 8),
-          Flexible(
-            // 内部滚动不再触发顶栏显隐
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (_) => true,
-              child: SingleChildScrollView(
-                child: _buildList(theme),
-              ),
-            ),
+    // 评论区不做内部滚动：内容高度随评论自然撑开，跟整页一起滚动
+    WidgetsBinding.instance.addPostFrameCallback((_) => _recalcBar());
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Padding(
+          key: _panelKey,
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(theme),
+              const SizedBox(height: 8),
+              _buildList(theme),
+              const SizedBox(height: _barHeight),
+            ],
           ),
-          _buildCloseBar(),
-        ],
-      ),
+        ),
+        ValueListenableBuilder<double>(
+          valueListenable: _barTop,
+          builder: (context, top, child) => Positioned(
+            left: -14,
+            right: -14,
+            top: top,
+            height: _barHeight,
+            child: child!,
+          ),
+          child: _buildCloseBar(),
+        ),
+      ],
     );
   }
 
-  /// 「收起评论」横条：位于评论区内部、列表下方，固定不随评论滚动
+  /// 「收起评论」横条：水平位于评论区内，竖直贴屏幕底部，滚过评论区后落在评论区末端
   Widget _buildCloseBar() {
     final theme = Theme.of(context);
-    // 不填底色，直接透出评论区原本的背景，保证与评论区底部颜色完全一致
     final fg = theme.colorScheme.onSurface.withValues(alpha: 0.8);
-    return Align(
-      alignment: Alignment.center,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
-        child: InkWell(
-          onTap: widget.onClose,
-          child: SizedBox(
-            width: double.infinity,
-            height: 50,
-            child: Center(
-              child: Text(
-                '收起评论',
-                style: TextStyle(fontSize: 13, color: fg),
+    // 横条会覆盖在评论上，需要与卡片同色的不透明底
+    return ColoredBox(
+      color: theme.colorScheme.surface,
+      child: Align(
+        alignment: Alignment.center,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: InkWell(
+            onTap: widget.onClose,
+            child: SizedBox(
+              width: double.infinity,
+              height: _barHeight,
+              child: Center(
+                child: Text(
+                  '收起评论',
+                  style: TextStyle(fontSize: 13, color: fg),
+                ),
               ),
             ),
           ),

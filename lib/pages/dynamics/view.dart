@@ -110,6 +110,138 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       _mainController.navigationBars[0] != .dynamics &&
       _mainController.selectedIndex.value == 0;
 
+  /// 从顶栏迁移到右侧栏的按钮组：分栏切换 + 无痕 + 我的
+  Widget _buildQuickActions(
+    ColorScheme colorScheme,
+    List<DynamicsTabType> tabTypes,
+  ) {
+    final theme = Theme.of(context);
+    final tabCtl = _dynamicsController.tabController;
+
+    Widget row({
+      required String label,
+      IconData? icon,
+      Widget? prefix,
+      bool active = false,
+      required VoidCallback onTap,
+    }) {
+      final color = active ? colorScheme.primary : colorScheme.onSurface;
+      return InkWell(
+        onTap: onTap,
+        borderRadius: const BorderRadius.all(Radius.circular(8)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Row(
+            children: [
+              if (prefix != null) ...[
+                prefix!,
+                const SizedBox(width: 8),
+              ],
+              if (icon != null) ...[
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+                    color: color,
+                  ),
+                ),
+              ),
+              if (active)
+                Container(
+                  width: 4,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: colorScheme.primary,
+                    borderRadius: const BorderRadius.all(
+                      Radius.circular(2),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+      decoration: BoxDecoration(
+        color: colorScheme.surface,
+        borderRadius: const BorderRadius.all(Radius.circular(12)),
+        border: Border.all(
+          color: theme.dividerColor.withValues(alpha: 0.12),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 2),
+            child: Text(
+              '快捷入口',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: colorScheme.onSurface,
+              ),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: tabCtl,
+            builder: (context, _) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (int i = 0; i < tabTypes.length; i++)
+                  row(
+                    label: tabTypes[i].label,
+                    active: tabCtl.index == i,
+                    onTap: () {
+                      tabCtl.animateTo(i);
+                      if (!tabCtl.indexIsChanging) {
+                        _dynamicsController.animateToTop();
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ),
+          if (Pref.showIncognitoInDynamics)
+            Obx(() {
+              final anonymity = MineController.anonymity.value;
+              return row(
+                label: anonymity ? '退出无痕模式' : '进入无痕模式',
+                icon: anonymity ? MdiIcons.incognito : MdiIcons.incognitoOff,
+                onTap: MineController.onChangeAnonymity,
+              );
+            }),
+          Divider(
+            height: 12,
+            thickness: 0.5,
+            color: theme.dividerColor.withValues(alpha: 0.15),
+          ),
+          row(
+            label: '我的',
+            prefix: ClipOval(
+              child: PendantAvatar(
+                Pref.userInfoCache?.face ??
+                    'https://i0.hdslb.com/bfs/face/member/noface.jpg',
+                size: 20,
+              ),
+            ),
+            onTap: _mainController.toMinePage,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   bool onNotificationType1(UserScrollNotification notification) {
     if (checkPage) return false;
@@ -182,7 +314,12 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                           top: 12,
                           width: sideW,
                           bottom: 0,
-                          child: const DynamicsSidePanel(),
+                          child: DynamicsSidePanel(
+                            trailing: _buildQuickActions(
+                              colorScheme,
+                              tabTypes,
+                            ),
+                          ),
                         ),
                       ],
                     );
@@ -205,7 +342,12 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                             padding: const EdgeInsets.fromLTRB(0, 12, 20, 0),
                             child: SizedBox(
                               width: sideW,
-                              child: const DynamicsSidePanel(),
+                              child: DynamicsSidePanel(
+                                trailing: _buildQuickActions(
+                                  colorScheme,
+                                  tabTypes,
+                                ),
+                              ),
                             ),
                           ),
                         ],
@@ -286,7 +428,8 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       endDrawer: endDrawer,
       body: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
-          if (checkPage) return false;
+          // 桌面单列布局无顶栏，不参与顶栏显隐计算
+          if (checkPage || useDesktopLayout) return false;
 
           if (notification is ScrollUpdateNotification) {
             final delta = notification.scrollDelta ?? 0;
@@ -323,7 +466,9 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         child: Column(
           children: [
             // ===== 平滑动画效果 =====
-            AnimatedContainer(
+            // 桌面单列布局不显示顶栏（按钮已迁到右侧栏），内容整体上移
+            if (!useDesktopLayout)
+              AnimatedContainer(
               duration: const Duration(milliseconds: 300),
               curve: Curves.easeInOutCubic,
               height: _hideAppBar ? 0 : 50,

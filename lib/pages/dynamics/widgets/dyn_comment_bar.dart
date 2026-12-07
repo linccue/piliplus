@@ -28,7 +28,7 @@ class DynActionBar extends StatefulWidget {
 }
 
 class _DynActionBarState extends State<DynActionBar> {
-  bool _open = false;
+  bool _open = true; // TEMP-VERIFY
 
   @override
   Widget build(BuildContext context) {

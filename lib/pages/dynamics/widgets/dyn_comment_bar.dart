@@ -92,7 +92,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
 
   /// 「收起评论」横条相对评论区顶部的偏移（随整页滚动重算）
   final ValueNotifier<double> _barTop = ValueNotifier<double>(0);
-  ScrollPosition? _scrollPos;
+  ScrollableState? _scrollable;
 
   bool _loading = true;
   bool _hot = true;
@@ -111,18 +111,18 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // 监听整页滚动，重算「收起评论」横条位置
-    final pos = Scrollable.maybeOf(context)?.position;
-    if (!identical(pos, _scrollPos)) {
-      _scrollPos?.removeListener(_recalcBar);
-      _scrollPos = pos;
-      _scrollPos?.addListener(_recalcBar);
+    final state = Scrollable.maybeOf(context);
+    if (!identical(state, _scrollable)) {
+      _scrollable?.position.removeListener(_recalcBar);
+      _scrollable = state;
+      _scrollable?.position.addListener(_recalcBar);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _recalcBar());
   }
 
   @override
   void dispose() {
-    _scrollPos?.removeListener(_recalcBar);
+    _scrollable?.position.removeListener(_recalcBar);
     _barTop.dispose();
     _replyCtl.dispose();
     _replyFocus.dispose();
@@ -133,7 +133,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void _recalcBar() {
     if (!mounted) return;
     final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    final viewport = _scrollPos?.context.findRenderObject() as RenderBox?;
+    final viewport = _scrollable?.context.findRenderObject() as RenderBox?;
     if (box == null || viewport == null) return;
     if (!box.hasSize || !viewport.hasSize) return;
     final topInViewport =

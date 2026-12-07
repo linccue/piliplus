@@ -28,7 +28,7 @@ class DynActionBar extends StatefulWidget {
 }
 
 class _DynActionBarState extends State<DynActionBar> {
-  bool _open = true; // TEMP-VERIFY
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
@@ -88,12 +88,6 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   final FocusNode _replyFocus = FocusNode();
   bool _sending = false;
 
-  final GlobalKey _panelKey = GlobalKey();
-
-  /// 「收起评论」横条相对评论区顶部的偏移（随整页滚动重算）
-  final ValueNotifier<double> _barTop = ValueNotifier<double>(0);
-  ScrollableState? _scrollable;
-
   bool _loading = true;
   bool _hot = true;
 
@@ -108,48 +102,10 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   }
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // 监听整页滚动，重算「收起评论」横条位置
-    final state = Scrollable.maybeOf(context);
-    if (!identical(state, _scrollable)) {
-      _scrollable?.position.removeListener(_recalcBar);
-      _scrollable = state;
-      _scrollable?.position.addListener(_recalcBar);
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _recalcBar());
-  }
-
-  @override
   void dispose() {
-    _scrollable?.position.removeListener(_recalcBar);
-    _barTop.dispose();
     _replyCtl.dispose();
     _replyFocus.dispose();
     super.dispose();
-  }
-
-  /// 横条贴屏幕底部；滚过评论区后落到评论区最低端
-  void _recalcBar() {
-    if (!mounted) return;
-    final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize || !box.attached) return;
-    final ph = box.size.height;
-    final maxTop = ph - _barHeight;
-    if (maxTop <= 0) return;
-    // 面板顶相对窗口内容区顶部（不含系统标题栏，与窗口位置/DPI 无关）
-    final panelTop = box.localToGlobal(Offset.zero).dy;
-    final screenH = MediaQuery.sizeOf(context).height;
-    // 屏幕底部优先，但不超过评论区末端
-    final room = screenH - panelTop;
-    final limit = room < ph ? room : ph;
-    final target = (limit - _barHeight).clamp(0.0, maxTop);
-    debugPrint(
-      'BARCALC panelTop=$panelTop screenH=$screenH ph=$ph target=$target',
-    );
-    if ((target - _barTop.value).abs() > 0.5) {
-      _barTop.value = target;
-    }
   }
 
   Future<void> _load() async {
@@ -356,17 +312,16 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 评论区不做内部滚动：内容高度随评论自然撑开，跟整页一起滚动
-    WidgetsBinding.instance.addPostFrameCallback((_) => _recalcBar());
-    // 横条与评论区同底：整块都用同一背景色，避免「按钮比评论区亮/暗」
+    // 评论区不做内部滚动：内容高度随评论自然撑开，跟整页一起滚动；
+    // 「收起评论」就放在评论区最后一条评论下面
     return Container(
       width: double.infinity,
       color: theme.colorScheme.surface,
-      child: Stack(
-        clipBehavior: Clip.none,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            key: _panelKey,
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -375,27 +330,16 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
                 _buildHeader(theme),
                 const SizedBox(height: 8),
                 _buildList(theme),
-                const SizedBox(height: _barHeight),
               ],
             ),
           ),
-          ValueListenableBuilder<double>(
-            valueListenable: _barTop,
-            builder: (context, top, child) => Positioned(
-              left: -14,
-              right: -14,
-              top: top,
-              height: _barHeight,
-              child: child!,
-            ),
-            child: _buildCloseBar(),
-          ),
+          _buildCloseBar(),
         ],
       ),
     );
   }
 
-  /// 「收起评论」横条：水平位于评论区内，竖直贴屏幕底部，滚过评论区后落在评论区末端
+  /// 「收起评论」横条：固定在评论区底部
   Widget _buildCloseBar() {
     // 不跟随主题色（部分皮肤 primary 近白，会白字白底看不见）
     const ink = Color(0xFF4E5969);

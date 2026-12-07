@@ -1,4 +1,5 @@
-﻿import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+﻿import 'package:flutter/rendering.dart' show RenderAbstractViewport;
+import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show Mode, ReplyInfo;
 import 'package:PiliPlus/grpc/reply.dart';
@@ -133,13 +134,21 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void _recalcBar() {
     if (!mounted) return;
     final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    if (box == null || !box.hasSize) return;
-    // 直接用窗口高度做视口底部，避开滚动容器渲染对象取不到的问题
-    final top = box.localToGlobal(Offset.zero).dy;
-    final viewportBottom = MediaQuery.sizeOf(context).height;
+    final scrollable = _scrollable;
+    if (box == null || !box.hasSize || scrollable == null) return;
+    final viewport = RenderAbstractViewport.maybeOf(box);
+    if (viewport == null) return;
+    final pos = scrollable.position;
+    // 面板顶相对滚动视口的位置（与 DPI、窗口偏移无关）
+    final topInViewport = viewport.getOffsetToReveal(box, 0.0).offset - pos.pixels;
+    final vh = pos.viewportDimension;
     final maxTop = box.size.height - _barHeight;
-    final target = (viewportBottom - top - _barHeight)
+    final target = (vh - topInViewport - _barHeight)
         .clamp(0.0, maxTop < 0 ? 0.0 : maxTop);
+    debugPrint(
+      'BARCALC top=$topInViewport vh=$vh ph=${box.size.height} '
+      'px=${pos.pixels} target=$target',
+    );
     if ((target - _barTop.value).abs() > 0.5) {
       _barTop.value = target;
     }
@@ -391,8 +400,8 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   /// 「收起评论」横条：水平位于评论区内，竖直贴屏幕底部，滚过评论区后落在评论区末端
   Widget _buildCloseBar() {
     final theme = Theme.of(context);
-    final fg = theme.colorScheme.onSurface.withValues(alpha: 0.8);
-    // 横条与评论区同底，不再单独填色
+    final primary = theme.colorScheme.primary;
+    // 用主题色淡底胶囊，既看得清又与评论区同一色系
     return Align(
       alignment: Alignment.center,
       child: ConstrainedBox(
@@ -403,9 +412,33 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
             width: double.infinity,
             height: _barHeight,
             child: Center(
-              child: Text(
-                '收起评论',
-                style: TextStyle(fontSize: 13, color: fg),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: 0.10),
+                  borderRadius: const BorderRadius.all(Radius.circular(16)),
+                  border: Border.all(
+                    color: primary.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.keyboard_arrow_up, size: 16, color: primary),
+                    const SizedBox(width: 2),
+                    Text(
+                      '收起评论',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: primary,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

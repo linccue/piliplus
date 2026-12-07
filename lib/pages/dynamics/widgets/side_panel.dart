@@ -167,7 +167,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
     required Widget child,
   }) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: const BorderRadius.all(Radius.circular(12)),
@@ -229,7 +229,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
               onPressed: onToggle,
               style: TextButton.styleFrom(
                 padding: EdgeInsets.zero,
-                minimumSize: const Size.fromHeight(32),
+                minimumSize: const Size.fromHeight(28),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 foregroundColor: theme.colorScheme.outline,
               ),
@@ -324,7 +324,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
 
   Widget _placeholder(ThemeData theme, String text) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 18),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Center(
         child: Text(
           text,
@@ -348,20 +348,20 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
       onTap: onTap,
       borderRadius: const BorderRadius.all(Radius.circular(8)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
               borderRadius: const BorderRadius.all(Radius.circular(6)),
               child: NetworkImgLayer(
-                width: 96,
-                height: 54,
+                width: 78,
+                height: 44,
                 src: cover,
                 quality: 30,
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -371,8 +371,8 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.45,
+                      fontSize: 12,
+                      height: 1.35,
                       color: theme.colorScheme.onSurface,
                     ),
                   ),
@@ -383,7 +383,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 10.5,
                         color: theme.colorScheme.outline,
                       ),
                     ),

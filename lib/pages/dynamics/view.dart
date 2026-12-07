@@ -110,7 +110,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       _mainController.navigationBars[0] != .dynamics &&
       _mainController.selectedIndex.value == 0;
 
-  /// 从顶栏迁移到右侧栏的按钮组：分栏切换 + 无痕 + 我的
+  /// 从顶栏迁移到右侧栏的按钮组（紧凑版，保证三张卡片都能完整展示）
   Widget _buildQuickActions(
     ColorScheme colorScheme,
     List<DynamicsTabType> tabTypes,
@@ -118,60 +118,38 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     final theme = Theme.of(context);
     final tabCtl = _dynamicsController.tabController;
 
-    Widget row({
-      required String label,
-      IconData? icon,
-      Widget? prefix,
-      bool active = false,
-      required VoidCallback onTap,
-    }) {
+    Widget chip(String label, bool active, VoidCallback onTap) {
       final color = active ? colorScheme.primary : colorScheme.onSurface;
       return InkWell(
         onTap: onTap,
-        borderRadius: const BorderRadius.all(Radius.circular(8)),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Row(
-            children: [
-              if (prefix != null) ...[
-                prefix!,
-                const SizedBox(width: 8),
-              ],
-              if (icon != null) ...[
-                Icon(icon, size: 18, color: color),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-                    color: color,
-                  ),
-                ),
-              ),
-              if (active)
-                Container(
-                  width: 4,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: colorScheme.primary,
-                    borderRadius: const BorderRadius.all(
-                      Radius.circular(2),
-                    ),
-                  ),
-                ),
-            ],
+        borderRadius: const BorderRadius.all(Radius.circular(6)),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: active
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
+            borderRadius: const BorderRadius.all(Radius.circular(6)),
+            border: Border.all(
+              color: active
+                  ? colorScheme.primary.withValues(alpha: 0.35)
+                  : theme.dividerColor.withValues(alpha: 0.25),
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+              color: color,
+            ),
           ),
         ),
       );
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: const BorderRadius.all(Radius.circular(12)),
@@ -181,28 +159,28 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 2),
-            child: Text(
-              '快捷入口',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-              ),
+          Text(
+            '快捷入口',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: colorScheme.onSurface,
             ),
           ),
+          const SizedBox(height: 6),
           AnimatedBuilder(
             animation: tabCtl,
-            builder: (context, _) => Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+            builder: (context, _) => Wrap(
+              spacing: 6,
+              runSpacing: 6,
               children: [
                 for (int i = 0; i < tabTypes.length; i++)
-                  row(
-                    label: tabTypes[i].label,
-                    active: tabCtl.index == i,
-                    onTap: () {
+                  chip(
+                    tabTypes[i].label,
+                    tabCtl.index == i,
+                    () {
                       tabCtl.animateTo(i);
                       if (!tabCtl.indexIsChanging) {
                         _dynamicsController.animateToTop();
@@ -212,30 +190,74 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
               ],
             ),
           ),
-          if (Pref.showIncognitoInDynamics)
-            Obx(() {
-              final anonymity = MineController.anonymity.value;
-              return row(
-                label: anonymity ? '退出无痕模式' : '进入无痕模式',
-                icon: anonymity ? MdiIcons.incognito : MdiIcons.incognitoOff,
-                onTap: MineController.onChangeAnonymity,
-              );
-            }),
-          Divider(
-            height: 12,
-            thickness: 0.5,
-            color: theme.dividerColor.withValues(alpha: 0.15),
-          ),
-          row(
-            label: '我的',
-            prefix: ClipOval(
-              child: PendantAvatar(
-                Pref.userInfoCache?.face ??
-                    'https://i0.hdslb.com/bfs/face/member/noface.jpg',
-                size: 20,
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  onTap: _mainController.toMinePage,
+                  borderRadius: const BorderRadius.all(Radius.circular(6)),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 5,
+                    ),
+                    child: Row(
+                      children: [
+                        ClipOval(
+                          child: PendantAvatar(
+                            Pref.userInfoCache?.face ??
+                                'https://i0.hdslb.com/bfs/face/member/noface.jpg',
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '我的',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-            onTap: _mainController.toMinePage,
+              if (Pref.showIncognitoInDynamics)
+                Obx(() {
+                  final anonymity = MineController.anonymity.value;
+                  return InkWell(
+                    onTap: MineController.onChangeAnonymity,
+                    borderRadius: const BorderRadius.all(Radius.circular(6)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            anonymity
+                                ? MdiIcons.incognito
+                                : MdiIcons.incognitoOff,
+                            size: 16,
+                            color: colorScheme.onSurface,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '无痕',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: colorScheme.onSurface,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+            ],
           ),
         ],
       ),

@@ -28,7 +28,7 @@ class DynActionBar extends StatefulWidget {
 }
 
 class _DynActionBarState extends State<DynActionBar> {
-  bool _open = true; // TEMP: 验证用，默认展开评论区
+  bool _open = false;
 
   @override
   Widget build(BuildContext context) {
@@ -133,13 +133,12 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void _recalcBar() {
     if (!mounted) return;
     final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    final viewport = _scrollable?.context.findRenderObject() as RenderBox?;
-    if (box == null || viewport == null) return;
-    if (!box.hasSize || !viewport.hasSize) return;
-    final topInViewport =
-        box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    if (box == null || !box.hasSize) return;
+    // 直接用窗口高度做视口底部，避开滚动容器渲染对象取不到的问题
+    final top = box.localToGlobal(Offset.zero).dy;
+    final viewportBottom = MediaQuery.sizeOf(context).height;
     final maxTop = box.size.height - _barHeight;
-    final target = (viewport.size.height - topInViewport - _barHeight)
+    final target = (viewportBottom - top - _barHeight)
         .clamp(0.0, maxTop < 0 ? 0.0 : maxTop);
     if ((target - _barTop.value).abs() > 0.5) {
       _barTop.value = target;
@@ -352,9 +351,12 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     final theme = Theme.of(context);
     // 评论区不做内部滚动：内容高度随评论自然撑开，跟整页一起滚动
     WidgetsBinding.instance.addPostFrameCallback((_) => _recalcBar());
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
+    // 横条与评论区同底：整块都用同一背景色，避免「按钮比评论区亮/暗」
+    return Container(
+      color: theme.colorScheme.surface,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
         Padding(
           key: _panelKey,
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
@@ -380,7 +382,8 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
           ),
           child: _buildCloseBar(),
         ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -388,23 +391,20 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   Widget _buildCloseBar() {
     final theme = Theme.of(context);
     final fg = theme.colorScheme.onSurface.withValues(alpha: 0.8);
-    // 横条会覆盖在评论上，需要与卡片同色的不透明底
-    return ColoredBox(
-      color: theme.colorScheme.surface,
-      child: Align(
-        alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 900),
-          child: InkWell(
-            onTap: widget.onClose,
-            child: SizedBox(
-              width: double.infinity,
-              height: _barHeight,
-              child: Center(
-                child: Text(
-                  '收起评论',
-                  style: TextStyle(fontSize: 13, color: fg),
-                ),
+    // 横条与评论区同底，不再单独填色
+    return Align(
+      alignment: Alignment.center,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900),
+        child: InkWell(
+          onTap: widget.onClose,
+          child: SizedBox(
+            width: double.infinity,
+            height: _barHeight,
+            child: Center(
+              child: Text(
+                '收起评论',
+                style: TextStyle(fontSize: 13, color: fg),
               ),
             ),
           ),

@@ -124,7 +124,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         onTap: onTap,
         borderRadius: const BorderRadius.all(Radius.circular(6)),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
           decoration: BoxDecoration(
             color: active
                 ? colorScheme.primary.withValues(alpha: 0.12)
@@ -149,7 +149,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: const BorderRadius.all(Radius.circular(12)),
@@ -164,12 +164,12 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
           Text(
             '快捷入口',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: colorScheme.onSurface,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           AnimatedBuilder(
             animation: tabCtl,
             builder: (context, _) => Wrap(
@@ -200,7 +200,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 2,
-                      vertical: 5,
+                      vertical: 3,
                     ),
                     child: Row(
                       children: [

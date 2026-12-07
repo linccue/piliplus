@@ -167,7 +167,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
     required Widget child,
   }) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
         borderRadius: const BorderRadius.all(Radius.circular(12)),
@@ -179,7 +179,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.only(bottom: 4),
+            padding: const EdgeInsets.only(bottom: 2),
             child: Row(
               children: [
                 Expanded(
@@ -229,7 +229,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
               onPressed: onToggle,
               style: TextButton.styleFrom(
                 padding: EdgeInsets.zero,
-                minimumSize: const Size.fromHeight(28),
+                minimumSize: const Size.fromHeight(26),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 foregroundColor: theme.colorScheme.outline,
               ),
@@ -348,15 +348,15 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
       onTap: onTap,
       borderRadius: const BorderRadius.all(Radius.circular(8)),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             ClipRRect(
               borderRadius: const BorderRadius.all(Radius.circular(6)),
               child: NetworkImgLayer(
-                width: 78,
-                height: 44,
+                width: 74,
+                height: 42,
                 src: cover,
                 quality: 30,
               ),
@@ -372,7 +372,7 @@ class _DynamicsSidePanelState extends State<DynamicsSidePanel> {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
-                      height: 1.35,
+                      height: 1.25,
                       color: theme.colorScheme.onSurface,
                     ),
                   ),

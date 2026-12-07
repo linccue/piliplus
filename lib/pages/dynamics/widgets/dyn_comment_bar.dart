@@ -353,35 +353,36 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _recalcBar());
     // 横条与评论区同底：整块都用同一背景色，避免「按钮比评论区亮/暗」
     return Container(
+      width: double.infinity,
       color: theme.colorScheme.surface,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-        Padding(
-          key: _panelKey,
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(theme),
-              const SizedBox(height: 8),
-              _buildList(theme),
-              const SizedBox(height: _barHeight),
-            ],
+          Padding(
+            key: _panelKey,
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeader(theme),
+                const SizedBox(height: 8),
+                _buildList(theme),
+                const SizedBox(height: _barHeight),
+              ],
+            ),
           ),
-        ),
-        ValueListenableBuilder<double>(
-          valueListenable: _barTop,
-          builder: (context, top, child) => Positioned(
-            left: -14,
-            right: -14,
-            top: top,
-            height: _barHeight,
-            child: child!,
+          ValueListenableBuilder<double>(
+            valueListenable: _barTop,
+            builder: (context, top, child) => Positioned(
+              left: -14,
+              right: -14,
+              top: top,
+              height: _barHeight,
+              child: child!,
+            ),
+            child: _buildCloseBar(),
           ),
-          child: _buildCloseBar(),
-        ),
         ],
       ),
     );

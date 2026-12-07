@@ -397,9 +397,9 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
 
   /// 「收起评论」横条：水平位于评论区内，竖直贴屏幕底部，滚过评论区后落在评论区末端
   Widget _buildCloseBar() {
-    final theme = Theme.of(context);
-    final primary = theme.colorScheme.primary;
-    // 用主题色淡底胶囊，既看得清又与评论区同一色系
+    // 不跟随主题色（部分皮肤 primary 近白，会白字白底看不见）
+    const ink = Color(0xFF4E5969);
+    const fill = Color(0xFFF2F3F5);
     return Align(
       alignment: Alignment.center,
       child: ConstrainedBox(
@@ -416,23 +416,28 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: primary.withValues(alpha: 0.10),
+                  color: fill,
                   borderRadius: const BorderRadius.all(Radius.circular(16)),
-                  border: Border.all(
-                    color: primary.withValues(alpha: 0.25),
-                  ),
+                  border: Border.all(color: const Color(0xFFE5E6EB)),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x14000000),
+                      blurRadius: 6,
+                      offset: Offset(0, 1),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.keyboard_arrow_up, size: 16, color: primary),
+                    const Icon(Icons.keyboard_arrow_up, size: 16, color: ink),
                     const SizedBox(width: 2),
-                    Text(
+                    const Text(
                       '收起评论',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
-                        color: primary,
+                        color: ink,
                       ),
                     ),
                   ],
@@ -785,3 +790,4 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   }
 
 }
+

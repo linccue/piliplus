@@ -181,9 +181,16 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                     tabTypes[i].label,
                     tabCtl.index == i,
                     () {
-                      tabCtl.animateTo(i);
-                      if (!tabCtl.indexIsChanging) {
-                        _dynamicsController.animateToTop();
+                      final type = tabTypes[i];
+                      if (tabCtl.index != i) {
+                        tabCtl.animateTo(i);
+                      }
+                      // 切栏后回到顶部
+                      _dynamicsController.animateToTop();
+                      // 「全部」：同时刷新动态页
+                      if (type == DynamicsTabType.all) {
+                        _dynamicsController.singleRefresh();
+                        _dynamicsController.controller?.onReload();
                       }
                     },
                   ),

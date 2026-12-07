@@ -1,5 +1,4 @@
-﻿import 'package:flutter/rendering.dart' show RenderAbstractViewport;
-import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
+﻿import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show Mode, ReplyInfo;
 import 'package:PiliPlus/grpc/reply.dart';
@@ -134,20 +133,19 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   void _recalcBar() {
     if (!mounted) return;
     final box = _panelKey.currentContext?.findRenderObject() as RenderBox?;
-    final scrollable = _scrollable;
-    if (box == null || !box.hasSize || scrollable == null) return;
-    final viewport = RenderAbstractViewport.maybeOf(box);
-    if (viewport == null) return;
-    final pos = scrollable.position;
-    // 面板顶相对滚动视口的位置（与 DPI、窗口偏移无关）
-    final topInViewport = viewport.getOffsetToReveal(box, 0.0).offset - pos.pixels;
-    final vh = pos.viewportDimension;
-    final maxTop = box.size.height - _barHeight;
-    final target = (vh - topInViewport - _barHeight)
-        .clamp(0.0, maxTop < 0 ? 0.0 : maxTop);
+    if (box == null || !box.hasSize || !box.attached) return;
+    final ph = box.size.height;
+    final maxTop = ph - _barHeight;
+    if (maxTop <= 0) return;
+    // 面板顶相对窗口内容区顶部（不含系统标题栏，与窗口位置/DPI 无关）
+    final panelTop = box.localToGlobal(Offset.zero).dy;
+    final screenH = MediaQuery.sizeOf(context).height;
+    // 屏幕底部优先，但不超过评论区末端
+    final room = screenH - panelTop;
+    final limit = room < ph ? room : ph;
+    final target = (limit - _barHeight).clamp(0.0, maxTop);
     debugPrint(
-      'BARCALC top=$topInViewport vh=$vh ph=${box.size.height} '
-      'px=${pos.pixels} target=$target',
+      'BARCALC panelTop=$panelTop screenH=$screenH ph=$ph target=$target',
     );
     if ((target - _barTop.value).abs() > 0.5) {
       _barTop.value = target;

@@ -7,6 +7,9 @@ import 'package:PiliPlus/models/common/nav_bar_config.dart';
 import 'package:PiliPlus/models/dynamics/up.dart';
 import 'package:PiliPlus/pages/common/common_page.dart';
 import 'package:PiliPlus/pages/dynamics/controller.dart';
+import 'package:PiliPlus/pages/dynamics/widgets/dyn_comment_bar.dart'
+    show DynCommentFooterBar;
+
 import 'package:PiliPlus/pages/dynamics/widgets/side_panel.dart';
 import 'package:PiliPlus/pages/dynamics/widgets/up_panel.dart';
 import 'package:PiliPlus/pages/dynamics_tab/view.dart';
@@ -117,31 +120,71 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
   ) {
     final theme = Theme.of(context);
     final tabCtl = _dynamicsController.tabController;
+    final onSurface = colorScheme.onSurface;
 
     Widget chip(String label, bool active, VoidCallback onTap) {
-      final color = active ? colorScheme.primary : colorScheme.onSurface;
-      return InkWell(
-        onTap: onTap,
-        borderRadius: const BorderRadius.all(Radius.circular(6)),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-          decoration: BoxDecoration(
-            color: active
-                ? colorScheme.primary.withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: const BorderRadius.all(Radius.circular(6)),
-            border: Border.all(
-              color: active
-                  ? colorScheme.primary.withValues(alpha: 0.35)
-                  : theme.dividerColor.withValues(alpha: 0.25),
+      // 部分皮肤 primary 近白，实底配 onPrimary 会看不清，按亮度兜底
+      final primary = colorScheme.primary;
+      final fg = primary.computeLuminance() > 0.75
+          ? onSurface
+          : colorScheme.onPrimary;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: const BorderRadius.all(Radius.circular(999)),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 5),
+            decoration: BoxDecoration(
+              color: active ? primary : onSurface.withValues(alpha: 0.045),
+              borderRadius: const BorderRadius.all(Radius.circular(999)),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.2,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color:
+                    active ? fg : onSurface.withValues(alpha: 0.66),
+              ),
             ),
           ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: active ? FontWeight.w600 : FontWeight.normal,
-              color: color,
+        ),
+      );
+    }
+
+    Widget tile({
+      required Widget icon,
+      required String label,
+      required VoidCallback onTap,
+    }) {
+      return Expanded(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: const BorderRadius.all(Radius.circular(10)),
+          child: Container(
+            height: 34,
+            decoration: BoxDecoration(
+              color: onSurface.withValues(alpha: 0.035),
+              borderRadius: const BorderRadius.all(Radius.circular(10)),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                icon,
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: onSurface.withValues(alpha: 0.78),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -149,123 +192,115 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: colorScheme.surface,
-        borderRadius: const BorderRadius.all(Radius.circular(12)),
+        borderRadius: const BorderRadius.all(Radius.circular(14)),
         border: Border.all(
-          color: theme.dividerColor.withValues(alpha: 0.12),
+          color: theme.dividerColor.withValues(alpha: 0.1),
         ),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 10,
+            offset: Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            '快捷入口',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-          const SizedBox(height: 4),
-          AnimatedBuilder(
-            animation: tabCtl,
-            builder: (context, _) => Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (int i = 0; i < tabTypes.length; i++)
-                  chip(
-                    tabTypes[i].label,
-                    tabCtl.index == i,
-                    () {
-                      final type = tabTypes[i];
-                      if (tabCtl.index != i) {
-                        tabCtl.animateTo(i);
-                      }
-                      // 切栏后回到顶部
-                      _dynamicsController.animateToTop();
-                      // 「全部」：同时刷新动态页
-                      if (type == DynamicsTabType.all) {
-                        _dynamicsController.singleRefresh();
-                        _dynamicsController.controller?.onReload();
-                      }
-                    },
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 4),
           Row(
             children: [
-              Expanded(
-                child: InkWell(
-                  onTap: _mainController.toMinePage,
-                  borderRadius: const BorderRadius.all(Radius.circular(6)),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 2,
-                      vertical: 3,
-                    ),
-                    child: Row(
-                      children: [
-                        ClipOval(
-                          child: PendantAvatar(
-                            Pref.userInfoCache?.face ??
-                                'https://i0.hdslb.com/bfs/face/member/noface.jpg',
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '我的',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colorScheme.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+              Icon(
+                Icons.bolt_rounded,
+                size: 15,
+                color: colorScheme.primary,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '快捷入口',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: onSurface,
                 ),
               ),
-              if (Pref.showIncognitoInDynamics)
-                Obx(() {
-                  final anonymity = MineController.anonymity.value;
-                  return InkWell(
-                    onTap: MineController.onChangeAnonymity,
-                    borderRadius: const BorderRadius.all(Radius.circular(6)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            anonymity
-                                ? MdiIcons.incognito
-                                : MdiIcons.incognitoOff,
-                            size: 16,
-                            color: colorScheme.onSurface,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            '无痕',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colorScheme.onSurface,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
             ],
           ),
+          // 只有一个栏时标签没有意义，直接不显示
+          if (tabTypes.length > 1) ...[
+            const SizedBox(height: 10),
+            AnimatedBuilder(
+              animation: tabCtl,
+              builder: (context, _) => Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (int i = 0; i < tabTypes.length; i++)
+                    chip(
+                      tabTypes[i].label,
+                      tabCtl.index == i,
+                      () {
+                        final type = tabTypes[i];
+                        if (tabCtl.index != i) {
+                          tabCtl.animateTo(i);
+                        }
+                        // 切栏后回到顶部
+                        _dynamicsController.animateToTop();
+                        // 「全部」：同时刷新动态页
+                        if (type == DynamicsTabType.all) {
+                          _dynamicsController.singleRefresh();
+                          _dynamicsController.controller?.onReload();
+                        }
+                      },
+                    ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Divider(
+            height: 1,
+            thickness: 0.5,
+            color: theme.dividerColor.withValues(alpha: 0.1),
+          ),
+          const SizedBox(height: 10),
+          Obx(() {
+            final anonymity = MineController.anonymity.value;
+            return Row(
+              children: [
+                tile(
+                  icon: ClipOval(
+                    child: PendantAvatar(
+                      Pref.userInfoCache?.face ??
+                          'https://i0.hdslb.com/bfs/face/member/noface.jpg',
+                      size: 18,
+                    ),
+                  ),
+                  label: '我的',
+                  onTap: _mainController.toMinePage,
+                ),
+                if (Pref.showIncognitoInDynamics) ...[
+                  const SizedBox(width: 8),
+                  tile(
+                    icon: Icon(
+                      anonymity
+                          ? MdiIcons.incognito
+                          : MdiIcons.incognitoOff,
+                      size: 17,
+                      color: anonymity
+                          ? colorScheme.primary
+                          : onSurface.withValues(alpha: 0.6),
+                    ),
+                    label: '无痕',
+                    onTap: MineController.onChangeAnonymity,
+                  ),
+                ],
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -309,7 +344,14 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
         viewportWidth >= 1080;
 
     if (useDesktopLayout) {
-      final Widget pageView = child;
+      final Widget pageView = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: child),
+          // 窗口底部固定的「收起评论」：宽度跟随正文/评论区列，不跨整窗
+          const DynCommentFooterBar(),
+        ],
+      );
       child = Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -560,9 +602,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                 ),
               ),
             ),
-            Expanded(
-              child: onBuild(child),
-            ),
+            Expanded(child: onBuild(child)),
           ],
         ),
       ),

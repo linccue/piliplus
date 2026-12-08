@@ -68,7 +68,6 @@ class _DynCommentPanel extends StatefulWidget {
 class _DynCommentPanelState extends State<_DynCommentPanel> {
   /// 展开后默认展示的评论条数
   static const int _maxReplies = 10;
-  static const double _barHeight = 50;
 
   List<ReplyInfo>? _replies;
 
@@ -95,14 +94,19 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
   int get _oid =>
       int.tryParse(widget.item.basic?.commentIdStr ?? '') ?? 0;
 
+  late final VoidCallback _closer;
+
   @override
   void initState() {
     super.initState();
+    _closer = widget.onClose;
+    _registerDynCommentCloser(_closer);
     _load();
   }
 
   @override
   void dispose() {
+    _unregisterDynCommentCloser(_closer);
     _replyCtl.dispose();
     _replyFocus.dispose();
     super.dispose();
@@ -127,7 +131,9 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
         type: type,
         oid: int.parse(idStr),
         mode: _hot ? Mode.MAIN_LIST_HOT : Mode.MAIN_LIST_TIME,
-        offset: '',
+        // 首次拉取必须传 null：传空串会带上空的 pagination，
+        // 服务端按「翻页」处理，最热 mode 不生效（返回的是时间序）
+        offset: null,
       );
       if (!mounted) return;
       setState(() {
@@ -189,7 +195,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
       root: rp,
       rpid: rp,
       mode: _hot ? Mode.MAIN_LIST_HOT : Mode.MAIN_LIST_TIME,
-      offset: '',
+      offset: null,
     );
     if (!mounted) return;
     setState(() {
@@ -333,63 +339,7 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
               ],
             ),
           ),
-          _buildCloseBar(),
         ],
-      ),
-    );
-  }
-
-  /// 「收起评论」横条：固定在评论区底部
-  Widget _buildCloseBar() {
-    // 不跟随主题色（部分皮肤 primary 近白，会白字白底看不见）
-    const ink = Color(0xFF4E5969);
-    const fill = Color(0xFFF2F3F5);
-    return Align(
-      alignment: Alignment.center,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 900),
-        child: InkWell(
-          onTap: widget.onClose,
-          child: SizedBox(
-            width: double.infinity,
-            height: _barHeight,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: fill,
-                  borderRadius: const BorderRadius.all(Radius.circular(16)),
-                  border: Border.all(color: const Color(0xFFE5E6EB)),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x14000000),
-                      blurRadius: 6,
-                      offset: Offset(0, 1),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.keyboard_arrow_up, size: 16, color: ink),
-                    const SizedBox(width: 2),
-                    const Text(
-                      '收起评论',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        color: ink,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -735,3 +685,71 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
 
 }
 
+/// 是否已有卡片展开了评论区（控制窗口底部的「收起评论」条）
+final ValueNotifier<bool> dynCommentBarVisible = ValueNotifier<bool>(false);
+
+final List<VoidCallback> _dynCommentClosers = [];
+
+void _registerDynCommentCloser(VoidCallback closer) {
+  if (!_dynCommentClosers.contains(closer)) {
+    _dynCommentClosers.add(closer);
+  }
+  dynCommentBarVisible.value = true;
+}
+
+void _unregisterDynCommentCloser(VoidCallback closer) {
+  _dynCommentClosers.remove(closer);
+  dynCommentBarVisible.value = _dynCommentClosers.isNotEmpty;
+}
+
+/// 收起最新展开的评论区（底部条点击）
+void closeLatestDynComment() {
+  if (_dynCommentClosers.isEmpty) return;
+  _dynCommentClosers.last();
+}
+
+/// 窗口底部固定的「收起评论」条：宽度跟随正文/评论区列，不改动整窗
+class DynCommentFooterBar extends StatelessWidget {
+  const DynCommentFooterBar({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: dynCommentBarVisible,
+      builder: (context, visible, _) {
+        if (!visible) return const SizedBox.shrink();
+        return Material(
+          color: theme.colorScheme.surface,
+          borderRadius: const BorderRadius.vertical(
+            bottom: Radius.circular(14),
+          ),
+          child: InkWell(
+            onTap: closeLatestDynComment,
+            child: Container(
+              height: 42,
+              width: double.infinity,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(
+                    color: theme.dividerColor.withValues(alpha: 0.12),
+                    width: 0.5,
+                  ),
+                ),
+              ),
+              child: Text(
+                '收起评论',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: theme.colorScheme.onSurface.withValues(alpha: 0.5),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

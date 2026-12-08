@@ -1,17 +1,21 @@
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
-    show Mode, ReplyInfo;
+    show Mode, ReplyInfo, Picture, Content, Member;
 import 'package:PiliPlus/grpc/reply.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/reply.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/image_preview_type.dart';
+import 'package:PiliPlus/models/common/reply/reply_sort_type.dart';
 import 'package:PiliPlus/models/dynamics/result.dart';
+import 'package:PiliPlus/models_new/reply/picture.dart' show ReplyPicture;
+import 'package:PiliPlus/models_new/reply/reply.dart' show ReplyItemModel;
 import 'package:PiliPlus/pages/dynamics/widgets/action_panel.dart';
 import 'package:PiliPlus/utils/accounts.dart';
 import 'package:PiliPlus/utils/num_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:fixnum/fixnum.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// B站风格评论昵称色
@@ -127,25 +131,14 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
     }
     setState(() => _loading = true);
     try {
-      final res = await ReplyGrpc.mainList(
-        type: type,
-        oid: int.parse(idStr),
-        mode: _hot ? Mode.MAIN_LIST_HOT : Mode.MAIN_LIST_TIME,
-        // 首次拉取必须传 null：传空串会带上空的 pagination，
-        // 服务端按「翻页」处理，最热 mode 不生效（返回的是时间序）
-        offset: null,
-      );
+      final list = await _fetchMain(type: type, oid: int.parse(idStr));
       if (!mounted) return;
       setState(() {
         _loading = false;
-        if (res case Success(:final response)) {
-          final list = response.replies;
-          _replies = list.length > _maxReplies
-              ? list.sublist(0, _maxReplies)
-              : list;
-        } else {
-          _replies = const [];
-        }
+        final replies = list ?? const <ReplyInfo>[];
+        _replies = replies.length > _maxReplies
+            ? replies.sublist(0, _maxReplies)
+            : replies;
         _expanded.clear();
         _moreReplies.clear();
       });
@@ -157,6 +150,109 @@ class _DynCommentPanelState extends State<_DynCommentPanel> {
         });
       }
     }
+  }
+
+  /// 主列表拉取。
+  ///
+  /// 用 `/x/v2/reply/main`（游客参数，带 mode：2=按时间 3=按热度）。
+  /// grpc 的 `MAIN_LIST_HOT` 对 type=17 动态会被服务端忽略（返回时间序），
+  /// 而登录版 `x/v2/reply` 的 `sort` 只回 3 条，故统一走 main。
+  Future<List<ReplyInfo>?> _fetchMain({
+    required int type,
+    required int oid,
+  }) async {
+    try {
+      final res = await ReplyHttp.replyList(
+        isLogin: false,
+        oid: oid,
+        type: type,
+        nextOffset: '',
+        page: 1,
+        sort: _hot ? ReplySortType.hot.index : ReplySortType.time.index,
+      );
+      if (res case Success(:final response)) {
+        final models = (response.replies ?? const <ReplyItemModel>[])
+            .where((m) => !_isAdModel(m))
+            .toList();
+        final list = models.map(_toReplyInfo).toList();
+        // REST 路径不经 grpc 的过滤，广告/黑名单/关键词过滤要自己补上
+        list.removeWhere(ReplyGrpc.needRemoveGrpc);
+        for (final item in list) {
+          if (item.replies.isNotEmpty) {
+            item.replies.removeWhere(ReplyGrpc.needRemoveGrpc);
+          }
+        }
+        if (list.isNotEmpty) return list;
+      }
+    } catch (_) {
+      // 忽略，走 grpc 兜底
+    }
+    final res = await ReplyGrpc.mainList(
+      type: type,
+      oid: oid,
+      mode: _hot ? Mode.MAIN_LIST_HOT : Mode.MAIN_LIST_TIME,
+      offset: null,
+    );
+    if (res case Success(:final response)) {
+      return response.replies;
+    }
+    return null;
+  }
+
+  /// REST 模型的带货/广告判定（grpc 靠 urls.extra 判，REST 只有 jump_url）
+  static bool _isAdModel(ReplyItemModel m) {
+    if (!ReplyGrpc.antiGoodsReply) return false;
+    final jump = m.content?.jumpUrl;
+    if (jump != null && jump.isNotEmpty) {
+      final s = jump.toString().toLowerCase();
+      if (s.contains('mall') || s.contains('goods')) return true;
+    }
+    final msg = m.content?.message ?? '';
+    return msg.contains('mall-') || msg.contains('/mall/');
+  }
+
+  /// REST 评论模型 → grpc ReplyInfo（面板渲染用 grpc 模型）
+  static ReplyInfo _toReplyInfo(ReplyItemModel m) {
+    final pictures = <Picture>[];
+    final srcPictures = m.content?.pictures;
+    if (srcPictures != null) {
+      for (final ReplyPicture p in srcPictures) {
+        pictures.add(
+          Picture(
+            imgSrc: p.imgSrc ?? '',
+            imgWidth: (p.imgWidth ?? 0).toDouble(),
+            imgHeight: (p.imgHeight ?? 0).toDouble(),
+          ),
+        );
+      }
+    }
+    final info = ReplyInfo(
+      id: Int64(m.rpid ?? 0),
+      oid: Int64(m.oid ?? 0),
+      type: Int64(m.type ?? 0),
+      mid: Int64(m.mid ?? 0),
+      root: Int64(m.root ?? 0),
+      parent: Int64(m.parent ?? 0),
+      count: Int64(m.rcount ?? m.count ?? 0),
+      like: Int64(m.like ?? 0),
+      ctime: Int64(m.ctime ?? 0),
+      content: Content(
+        message: m.content?.message ?? '',
+        pictures: pictures,
+      ),
+      member: Member(
+        name: m.member?.uname ?? '',
+        face: m.member?.avatar ?? '',
+      ),
+    );
+    final children = m.replies;
+    if (children != null) {
+      for (final child in children) {
+        if (_isAdModel(child)) continue;
+        info.replies.add(_toReplyInfo(child));
+      }
+    }
+    return info;
   }
 
   void _switchSort(bool hot) {
